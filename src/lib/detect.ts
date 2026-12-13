@@ -1210,14 +1210,11 @@ function detectMark(
   if (!bounds || bounds.h < 3 || bounds.w < 3) return ''
   if (bounds.h < h * 0.28 || bounds.w < w * 0.18) return ''
   const crop = cropBits(bits, w, bounds)
-  const templates = glyphsFor(['V', 'VV', 'v', 'vv'])
+  const templates = glyphsFor(['V', 'v'])
   const hit = matchGlyph(crop.bits, crop.w, crop.h, templates)
-  const wide = crop.w > crop.h * 1.12
   if (!hit || hit.score < 0.42 || frac > 0.34) return ''
   if (bounds.w > w * 0.72 || bounds.h > h * 0.8) return ''
-  const text = hit.text.toUpperCase()
-  if (text === 'VV' || (text === 'V' && wide)) return 'VV'
-  if (text === 'V') return 'V'
+  if (hit.text.toUpperCase() === 'V') return 'V'
   return ''
 }
 

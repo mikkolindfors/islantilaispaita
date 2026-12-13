@@ -1,3 +1,4 @@
+import { normalizeGridMarks } from './gridEdit'
 import type { StoreData, Sweater } from '../types'
 
 const KEY = 'islantilaispaita.v1'
@@ -10,7 +11,13 @@ export function loadStore(): StoreData {
     if (!raw) return empty()
     const parsed = JSON.parse(raw) as StoreData
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.sweaters)) return empty()
-    return parsed
+    return {
+      version: 1,
+      sweaters: parsed.sweaters.map((sweater) => ({
+        ...sweater,
+        grids: Array.isArray(sweater.grids) ? sweater.grids.map((grid) => normalizeGridMarks(grid)) : [],
+      })),
+    }
   } catch {
     return empty()
   }
