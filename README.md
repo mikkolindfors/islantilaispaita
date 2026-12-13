@@ -6,7 +6,7 @@ Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttölii
 
 1. Luo paita ja anna sille nimi.
 2. Lataa yksi tai useampi kuva tai ota kuva kameralla.
-3. Sovellus etsii kuvasta kaavioruudukot, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen.
+3. Sovellus etsii kuvasta kaavioruudukot, rivi- ja sarakenumerot sekä ruutujen kirjainmerkit, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen. Tyhjät ruudut piirretään reunuksina.
 4. Valitse paletista väri ja vaihda se. Muutos päivittyy kaikkiin paidan ruudukoihin.
 
 Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa.
