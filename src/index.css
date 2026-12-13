@@ -205,9 +205,18 @@ button.ghost {
 .grid-card header { justify-content: space-between; align-items: start; }
 .grid-card header p { margin: 0; color: #4d6670; }
 
+.grid-fit {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 0;
+}
+
 .grid-canvas {
-  width: 100%;
+  display: block;
+  width: auto;
   height: auto;
+  max-width: 100%;
   image-rendering: pixelated;
   border-radius: 10px;
   background: #f7fbfc;

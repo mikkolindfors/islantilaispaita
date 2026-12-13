@@ -40,7 +40,7 @@ export default function App() {
 
   const palette = useMemo(() => {
     if (!current) return []
-    return paletteFromCells(current.grids.flatMap((g) => g.cells))
+    return paletteFromCells(current.grids.flatMap((g) => filledCells(g)))
   }, [current])
 
   function persist(next: Sweater[]) {
@@ -96,6 +96,11 @@ export default function App() {
             cols: grid.cols,
             rows: grid.rows,
             cells: grid.cells,
+            empty: grid.empty,
+            outside: grid.outside,
+            marks: grid.marks,
+            rowLabels: grid.rowLabels,
+            colLabels: grid.colLabels,
           })
         })
       } catch (error) {
@@ -104,7 +109,7 @@ export default function App() {
     }
 
     if (added.length) {
-      const map = unifyPalette([...current.grids.flatMap((g) => g.cells), ...added.flatMap((g) => g.cells)])
+      const map = unifyPalette([...current.grids.flatMap((g) => filledCells(g)), ...added.flatMap((g) => filledCells(g))])
       const remap = (cells: string[]) => cells.map((cell) => map.get(cell.toLowerCase()) ?? cell)
       persist(
         sweaters.map((sweater) =>
@@ -138,7 +143,9 @@ export default function App() {
               ...sweater,
               grids: sweater.grids.map((grid) => ({
                 ...grid,
-                cells: grid.cells.map((cell) => (cell.toLowerCase() === from ? to : cell)),
+                cells: grid.cells.map((cell, i) =>
+                  grid.empty?.[i] || grid.outside?.[i] ? cell : cell.toLowerCase() === from ? to : cell,
+                ),
               })),
             })
           : sweater,
@@ -176,7 +183,8 @@ export default function App() {
             <h1>Tee kaavioista selkeä ruudukko</h1>
             <p>
               Nimeä paita, kuvaa tai lataa neulekaaviot ja saat jokaisesta ruudukosta oman digitaalisen version.
-              Samat värit näkyvät yhteisenä palettina, ja värin voi vaihtaa kerralla.
+              Rivinumerot, sarakenumerot ja kaventimet (V, VV) luetaan kuvasta. Samat värit näkyvät yhteisenä
+              palettina, ja värin voi vaihtaa kerralla.
             </p>
             <form className="create" onSubmit={createSweater}>
               <label>
@@ -204,7 +212,7 @@ export default function App() {
                     <a href={`#/paita/${sweater.id}`}>
                       <strong>{sweater.name}</strong>
                       <span>
-                        {sweater.grids.length} ruudukkoa · {paletteFromCells(sweater.grids.flatMap((g) => g.cells)).length}{' '}
+                        {sweater.grids.length} ruudukkoa · {paletteFromCells(sweater.grids.flatMap((g) => filledCells(g))).length}{' '}
                         väriä
                       </span>
                     </a>
@@ -317,6 +325,7 @@ export default function App() {
                       <h3>{grid.label}</h3>
                       <p>
                         {grid.cols} × {grid.rows} ruutua
+                        {markCount(grid) ? ` · ${markCount(grid)} merkkiä` : ''}
                       </p>
                     </div>
                     <button className="ghost" type="button" onClick={() => removeGrid(grid.id)}>
@@ -334,24 +343,92 @@ export default function App() {
   )
 }
 
+function filledCells(grid: Grid): string[] {
+  return grid.cells.filter((_, i) => !grid.empty?.[i] && !grid.outside?.[i])
+}
+
+function markCount(grid: Grid): number {
+  return grid.marks?.filter(Boolean).length ?? 0
+}
+
 function GridView({ grid }: { grid: Grid }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
-    const cell = grid.cols > 24 ? 10 : grid.cols > 14 ? 14 : 18
-    canvas.width = grid.cols * cell
-    canvas.height = grid.rows * cell
+    const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
+    const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
+    const cell = grid.cols > 24 ? 14 : grid.cols > 14 ? 18 : 22
+    const padL = Math.max(28, 10 + Math.max(...rowLabels.map((s) => s.length)) * 9)
+    const padB = 22
+    const padT = 6
+    const padR = 6
+    canvas.width = padL + grid.cols * cell + padR
+    canvas.height = padT + grid.rows * cell + padB
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    ctx.fillStyle = '#f7fbfc'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.font = '600 11px "Nunito Sans", sans-serif'
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#3d5560'
+    for (let r = 0; r < grid.rows; r++) {
+      ctx.fillText(rowLabels[r] ?? '', padL - 6, padT + r * cell + cell / 2)
+    }
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    for (let c = 0; c < grid.cols; c++) {
+      ctx.fillText(colLabels[c] ?? '', padL + c * cell + cell / 2, padT + grid.rows * cell + 5)
+    }
     for (let r = 0; r < grid.rows; r++) {
       for (let c = 0; c < grid.cols; c++) {
-        ctx.fillStyle = grid.cells[r * grid.cols + c] ?? '#ddd'
-        ctx.fillRect(c * cell, r * cell, cell, cell)
-        ctx.strokeStyle = 'rgba(40, 58, 66, 0.35)'
-        ctx.strokeRect(c * cell + 0.5, r * cell + 0.5, cell - 1, cell - 1)
+        const i = r * grid.cols + c
+        if (grid.outside?.[i]) continue
+        const x = padL + c * cell
+        const y = padT + r * cell
+        const empty = Boolean(grid.empty?.[i])
+        if (!empty) {
+          ctx.fillStyle = grid.cells[i] ?? '#ddd'
+          ctx.fillRect(x, y, cell, cell)
+        }
+        ctx.strokeStyle = empty ? 'rgba(40, 58, 66, 0.55)' : 'rgba(40, 58, 66, 0.35)'
+        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
+        const mark = grid.marks?.[i]
+        if (mark) {
+          const fill = empty ? '#1c3038' : grid.cells[i] ?? '#ddd'
+          const ink = contrastInk(fill)
+          ctx.font = `700 ${Math.max(10, Math.round(cell * (mark.length > 1 ? 0.5 : 0.64)))}px "Nunito Sans", sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.lineWidth = 3
+          ctx.strokeStyle = ink === '#f7fbfc' ? 'rgba(20, 32, 38, 0.85)' : 'rgba(247, 251, 252, 0.9)'
+          ctx.strokeText(mark, x + cell / 2, y + cell / 2 + 0.5)
+          ctx.fillStyle = ink
+          ctx.fillText(mark, x + cell / 2, y + cell / 2 + 0.5)
+        }
       }
     }
+    const parent = canvas.parentElement
+    const maxW = parent?.clientWidth || canvas.width
+    const maxH = Math.max(160, window.innerHeight - 220)
+    const scale = Math.min(1, maxW / canvas.width, maxH / canvas.height)
+    canvas.style.width = `${Math.round(canvas.width * scale)}px`
+    canvas.style.height = `${Math.round(canvas.height * scale)}px`
   }, [grid])
-  return <canvas ref={ref} className="grid-canvas" aria-label={`${grid.label}, ${grid.cols} kertaa ${grid.rows}`} />
+  return (
+    <div className="grid-fit">
+      <canvas ref={ref} className="grid-canvas" aria-label={`${grid.label}, ${grid.cols} kertaa ${grid.rows}`} />
+    </div>
+  )
+}
+
+function labelsOrFallback(labels: string[] | undefined, count: number): string[] {
+  if (labels && labels.length === count && labels.some(Boolean)) return labels
+  return Array.from({ length: count }, (_, i) => String(count - i))
+}
+
+function contrastInk(hex: string): string {
+  const rgb = hexToRgb(hex)
+  return luminance(rgb) < 150 ? '#f7fbfc' : '#1c3038'
 }

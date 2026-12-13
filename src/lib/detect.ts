@@ -1,9 +1,15 @@
-import { clusterColors, rgbToHex, type Rgb } from './color'
+import { clusterColors, dist, luminance, rgbToHex, type Rgb } from './color'
+import { cropBits, glyphsFor, inkBounds, matchGlyph, splitDigits } from './ocr'
 
 export type DetectedGrid = {
   cols: number
   rows: number
   cells: string[]
+  empty: boolean[]
+  outside: boolean[]
+  marks: string[]
+  rowLabels: string[]
+  colLabels: string[]
 }
 
 export type DetectResult = {
@@ -72,7 +78,7 @@ export function detectCharts(image: ImageData): DetectResult {
     warnings.push('Kuvasta ei löytynyt ruudukkoa. Kokeile suorempaa ja tarkempaa kuvaa kaavioista.')
   }
 
-  return { grids, warnings }
+  return { grids: trimSharedRows(grids), warnings }
 }
 
 function toGray(data: Uint8ClampedArray, w: number, h: number): Float32Array {
@@ -542,7 +548,6 @@ function extractGrid(
   ver: Uint8Array,
   box: Box,
 ): DetectedGrid | null {
-  void imgH
   const vx = linePositions(project(ver, imgW, box, 'x'), box.px)
   const hy = linePositions(project(hor, imgW, box, 'y'), box.py)
   if (vx.length < 4 || hy.length < 4) return null
@@ -557,9 +562,170 @@ function extractGrid(
     }
   }
   const trimmed = trimNarrowEdges(vx, samples, cols, rows)
-  const clustered = clusterColors(trimmed.samples, 40)
-  const cells = clustered.indexOf.map((idx) => rgbToHex(clustered.colors[idx] ?? trimmed.samples[0]))
-  return { cols: trimmed.cols, rows: trimmed.rows, cells }
+  const paper = estimatePaper(data, imgW, imgH, box)
+  const gutted = dropNumberGutters(data, imgW, imgH, box, trimmed.lines, hy, trimmed.samples, trimmed.cols, rows, paper)
+  if (gutted.cols < 3 || gutted.rows < 3) return null
+  const clustered = clusterColors(gutted.samples, 40)
+  const cells = clustered.indexOf.map((idx) => rgbToHex(clustered.colors[idx] ?? gutted.samples[0]))
+  const annotated = annotateGrid(
+    data,
+    imgW,
+    imgH,
+    hor,
+    ver,
+    box,
+    gutted.vx,
+    gutted.hy,
+    gutted.cols,
+    gutted.rows,
+    cells,
+    gutted.samples,
+    paper,
+  )
+  return {
+    cols: gutted.cols,
+    rows: gutted.rows,
+    cells,
+    ...annotated,
+  }
+}
+
+function dropNumberGutters(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  box: Box,
+  vx: number[],
+  hy: number[],
+  samples: Rgb[],
+  cols: number,
+  rows: number,
+  paper: Rgb,
+): { vx: number[]; hy: number[]; samples: Rgb[]; cols: number; rows: number } {
+  let linesX = [...vx]
+  let linesY = [...hy]
+  let cells = samples
+  let width = cols
+  let height = rows
+
+  const dropCol = (atStart: boolean) => {
+    if (width < 4) return false
+    let hits = 0
+    for (let r = 0; r < height; r++) {
+      const c = atStart ? 0 : width - 1
+      if (looksLikeNumberCell(data, imgW, imgH, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1], paper)) hits++
+    }
+    if (hits < Math.max(2, Math.ceil(height * 0.4))) return false
+    const next: Rgb[] = []
+    for (let r = 0; r < height; r++) {
+      for (let c = 0; c < width; c++) {
+        if (atStart && c === 0) continue
+        if (!atStart && c === width - 1) continue
+        next.push(cells[r * width + c])
+      }
+    }
+    cells = next
+    width -= 1
+    linesX = atStart ? linesX.slice(1) : linesX.slice(0, -1)
+    return true
+  }
+
+  const dropRow = (atStart: boolean) => {
+    if (height < 4) return false
+    let hits = 0
+    const r = atStart ? 0 : height - 1
+    for (let c = 0; c < width; c++) {
+      if (looksLikeNumberCell(data, imgW, imgH, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1], paper)) hits++
+    }
+    if (hits < Math.max(2, Math.ceil(width * 0.4))) return false
+    const next: Rgb[] = []
+    for (let rr = 0; rr < height; rr++) {
+      if (atStart && rr === 0) continue
+      if (!atStart && rr === height - 1) continue
+      for (let c = 0; c < width; c++) next.push(cells[rr * width + c])
+    }
+    cells = next
+    height -= 1
+    linesY = atStart ? linesY.slice(1) : linesY.slice(0, -1)
+    return true
+  }
+
+  dropCol(false)
+  dropCol(true)
+  dropRow(false)
+  dropRow(true)
+  return { vx: linesX, hy: linesY, samples: cells, cols: width, rows: height }
+}
+
+function looksLikeNumberCell(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  box: Box,
+  xA: number,
+  xB: number,
+  yA: number,
+  yB: number,
+  paper: Rgb,
+): boolean {
+  const sample = sampleCell(data, imgW, box, xA, xB, yA, yB)
+  if (!isEmptyFill(sample, paper) && luminance(sample) < 170) return false
+  const x1 = Math.max(0, Math.round(box.x + xA + 1))
+  const x2 = Math.min(imgW - 1, Math.round(box.x + xB - 1))
+  const y1 = Math.max(0, Math.round(box.y + yA + 1))
+  const y2 = Math.min(imgH - 1, Math.round(box.y + yB - 1))
+  const read = readNumberInRect(data, imgW, imgH, x1, y1, x2, y2, numberGlyphs())
+  if (read && read.score >= 0.44) return true
+  return paperInkLooksLikeDigit(data, imgW, x1, y1, x2, y2, paper)
+}
+
+function paperInkLooksLikeDigit(
+  data: Uint8ClampedArray,
+  imgW: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  paper: Rgb,
+): boolean {
+  const w = x1 - x0 + 1
+  const h = y1 - y0 + 1
+  if (w < 4 || h < 5) return false
+  let ink = 0
+  let paperish = 0
+  let minX = w
+  let maxX = 0
+  let minY = h
+  let maxY = 0
+  const insetX = Math.max(1, Math.round(w * 0.18))
+  const insetY = Math.max(1, Math.round(h * 0.15))
+  for (let y = insetY; y < h - insetY; y++) {
+    for (let x = insetX; x < w - insetX; x++) {
+      const p = ((y0 + y) * imgW + (x0 + x)) * 4
+      const rgb = { r: data[p], g: data[p + 1], b: data[p + 2] }
+      if (isEmptyFill(rgb, paper) || luminance(rgb) > luminance(paper) - 18) paperish++
+      if (luminance(rgb) < luminance(paper) - 32) {
+        ink++
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  const area = Math.max(1, (w - insetX * 2) * (h - insetY * 2))
+  if (paperish / area < 0.55) return false
+  const frac = ink / area
+  if (frac < 0.04 || frac > 0.32) return false
+  const bw = maxX - minX + 1
+  const bh = maxY - minY + 1
+  return bh >= h * 0.28 && bw <= w * 0.75
+}
+
+function numberGlyphs() {
+  const texts: string[] = []
+  for (let n = 0; n <= 60; n++) texts.push(String(n))
+  return glyphsFor(texts)
 }
 
 function trimNarrowEdges(
@@ -567,7 +733,7 @@ function trimNarrowEdges(
   samples: Rgb[],
   cols: number,
   rows: number,
-): { cols: number; rows: number; samples: Rgb[] } {
+): { cols: number; rows: number; samples: Rgb[]; lines: number[] } {
   let width = cols
   let cells = samples
   let lines = [...vx]
@@ -592,7 +758,7 @@ function trimNarrowEdges(
   }
   drop(false)
   drop(true)
-  return { cols: width, rows, samples: cells }
+  return { cols: width, rows, samples: cells, lines }
 }
 
 function linePositions(sig: Float32Array, period: number): number[] {
@@ -672,19 +838,29 @@ function sampleCell(
   yA: number,
   yB: number,
 ): Rgb {
-  const x1 = Math.round(box.x + xA + 0.22 * (xB - xA))
-  const x2 = Math.round(box.x + xB - 0.22 * (xB - xA))
-  const y1 = Math.round(box.y + yA + 0.22 * (yB - yA))
-  const y2 = Math.round(box.y + yB - 0.22 * (yB - yA))
+  const patches = [
+    [0.18, 0.18],
+    [0.62, 0.18],
+    [0.18, 0.62],
+    [0.62, 0.62],
+  ]
   const rs: number[] = []
   const gs: number[] = []
   const bs: number[] = []
-  for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
-    for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
-      const p = (y * imgW + x) * 4
-      rs.push(data[p])
-      gs.push(data[p + 1])
-      bs.push(data[p + 2])
+  const w = xB - xA
+  const h = yB - yA
+  for (const [fx, fy] of patches) {
+    const x1 = Math.round(box.x + xA + fx * w)
+    const y1 = Math.round(box.y + yA + fy * h)
+    const x2 = Math.round(box.x + xA + (fx + 0.2) * w)
+    const y2 = Math.round(box.y + yA + (fy + 0.2) * h)
+    for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
+      for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
+        const p = (y * imgW + x) * 4
+        rs.push(data[p])
+        gs.push(data[p + 1])
+        bs.push(data[p + 2])
+      }
     }
   }
   if (!rs.length) return { r: 230, g: 230, b: 230 }
@@ -694,4 +870,495 @@ function sampleCell(
 function median(values: number[]): number {
   const copy = values.slice().sort((a, b) => a - b)
   return copy[Math.floor(copy.length / 2)] ?? 0
+}
+
+function annotateGrid(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  hor: Uint8Array,
+  ver: Uint8Array,
+  box: Box,
+  vx: number[],
+  hy: number[],
+  cols: number,
+  rows: number,
+  cells: string[],
+  samples: Rgb[],
+  paper: Rgb,
+): Pick<DetectedGrid, 'empty' | 'outside' | 'marks' | 'rowLabels' | 'colLabels'> {
+  const empty = classifyEmpty(samples, cells, paper)
+  const outside = new Array<boolean>(cols * rows)
+  const marks = new Array<string>(cols * rows).fill('')
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      const sample = samples[i] ?? paper
+      const coverage = frameCoverage(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
+      outside[i] = empty[i] && coverage < 0.035
+      if (outside[i]) empty[i] = true
+      if (!outside[i]) {
+        marks[i] = detectMark(data, imgW, imgH, box, vx[c], vx[c + 1], hy[r], hy[r + 1], sample)
+      }
+    }
+  }
+
+  const rowLabels = readRowLabels(data, imgW, imgH, box, vx, hy, rows)
+  const colLabels = readColLabels(data, imgW, imgH, box, vx, hy, cols)
+  void cells
+  return { empty, outside, marks, rowLabels, colLabels }
+}
+
+function estimatePaper(data: Uint8ClampedArray, imgW: number, imgH: number, box: Box): Rgb {
+  const rs: number[] = []
+  const gs: number[] = []
+  const bs: number[] = []
+  const x0 = Math.max(0, box.x - 10)
+  const x1 = Math.min(imgW - 1, box.x + box.w + 10)
+  const y0 = Math.max(0, box.y - 10)
+  const y1 = Math.min(imgH - 1, box.y + box.h + 18)
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      const inside = x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h
+      if (inside) continue
+      const p = (y * imgW + x) * 4
+      const rgb = { r: data[p], g: data[p + 1], b: data[p + 2] }
+      if (luminance(rgb) < 90) continue
+      rs.push(rgb.r)
+      gs.push(rgb.g)
+      bs.push(rgb.b)
+    }
+  }
+  if (rs.length < 8) return { r: 236, g: 236, b: 232 }
+  return { r: median(rs), g: median(gs), b: median(bs) }
+}
+
+function chromaOf(sample: Rgb): number {
+  return Math.max(sample.r, sample.g, sample.b) - Math.min(sample.r, sample.g, sample.b)
+}
+
+function isEmptyFill(sample: Rgb, paper: Rgb): boolean {
+  if (chromaOf(sample) > 46) return false
+  if (luminance(sample) < luminance(paper) - 20) return false
+  return dist(sample, paper) < 48
+}
+
+function classifyEmpty(samples: Rgb[], cells: string[], paper: Rgb): boolean[] {
+  const byHex = new Map<string, { lum: number; chroma: number; count: number }>()
+  cells.forEach((hex, i) => {
+    const sample = samples[i] ?? paper
+    const key = hex.toLowerCase()
+    const prev = byHex.get(key)
+    if (prev) prev.count++
+    else byHex.set(key, { lum: luminance(sample), chroma: chromaOf(sample), count: 1 })
+  })
+  const ranked = [...byHex.entries()].sort((a, b) => b[1].lum - a[1].lum)
+  const light = ranked[0]
+  const next = ranked[1]
+  const lightIsPaper =
+    light &&
+    light[1].chroma <= 46 &&
+    light[1].lum >= luminance(paper) - 24 &&
+    (!next || light[1].lum - next[1].lum >= 18)
+  return cells.map((hex, i) => {
+    const sample = samples[i] ?? paper
+    if (lightIsPaper && hex.toLowerCase() === light[0]) return true
+    return isEmptyFill(sample, paper) && luminance(sample) >= luminance(paper) - 16
+  })
+}
+
+function frameCoverage(
+  hor: Uint8Array,
+  ver: Uint8Array,
+  imgW: number,
+  box: Box,
+  xA: number,
+  xB: number,
+  yA: number,
+  yB: number,
+): number {
+  const left = lineCoverage(ver, imgW, box.x + xA, box.y + yA, box.y + yB, 'v')
+  const right = lineCoverage(ver, imgW, box.x + xB, box.y + yA, box.y + yB, 'v')
+  const top = lineCoverage(hor, imgW, box.y + yA, box.x + xA, box.x + xB, 'h')
+  const bottom = lineCoverage(hor, imgW, box.y + yB, box.x + xA, box.x + xB, 'h')
+  return (left + right + top + bottom) / 4
+}
+
+function lineCoverage(
+  mask: Uint8Array,
+  imgW: number,
+  fixed: number,
+  a: number,
+  b: number,
+  axis: 'h' | 'v',
+): number {
+  const start = Math.round(Math.min(a, b))
+  const end = Math.round(Math.max(a, b))
+  if (end - start < 2) return 0
+  let hit = 0
+  let n = 0
+  for (let t = start; t <= end; t++) {
+    n++
+    let found = false
+    for (let d = -2; d <= 2 && !found; d++) {
+      const x = axis === 'h' ? t : Math.round(fixed) + d
+      const y = axis === 'h' ? Math.round(fixed) + d : t
+      if (x < 0 || y < 0) continue
+      const idx = y * imgW + x
+      if (idx >= 0 && idx < mask.length && mask[idx]) found = true
+    }
+    if (found) hit++
+  }
+  return n ? hit / n : 0
+}
+
+function detectMark(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  box: Box,
+  xA: number,
+  xB: number,
+  yA: number,
+  yB: number,
+  fill: Rgb,
+): string {
+  const insetX = Math.max(1, Math.round(0.18 * (xB - xA)))
+  const insetY = Math.max(1, Math.round(0.18 * (yB - yA)))
+  const x1 = Math.max(0, Math.round(box.x + xA + insetX))
+  const x2 = Math.min(imgW - 1, Math.round(box.x + xB - insetX))
+  const y1 = Math.max(0, Math.round(box.y + yA + insetY))
+  const y2 = Math.min(imgH - 1, Math.round(box.y + yB - insetY))
+  const w = x2 - x1 + 1
+  const h = y2 - y1 + 1
+  if (w < 4 || h < 4) return ''
+  const fillLum = luminance(fill)
+  const bits = new Uint8Array(w * h)
+  let ink = 0
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = ((y1 + y) * imgW + (x1 + x)) * 4
+      const lum = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2]
+      const marked = fillLum > 140 ? lum < fillLum - 38 : lum > fillLum + 38
+      if (marked) {
+        bits[y * w + x] = 1
+        ink++
+      }
+    }
+  }
+  const frac = ink / (w * h)
+  if (frac < 0.025 || frac > 0.38) return ''
+  const bounds = inkBounds(bits, w, h)
+  if (!bounds || bounds.h < 3 || bounds.w < 3) return ''
+  if (bounds.h < h * 0.28 || bounds.w < w * 0.18) return ''
+  const crop = cropBits(bits, w, bounds)
+  const templates = glyphsFor(['V', 'VV', 'v', 'vv'])
+  const hit = matchGlyph(crop.bits, crop.w, crop.h, templates)
+  const wide = crop.w > crop.h * 1.12
+  if (!hit || hit.score < 0.42 || frac > 0.34) return ''
+  const text = hit.text.toUpperCase()
+  if (text === 'VV' || (text === 'V' && wide)) return 'VV'
+  if (text === 'V') return 'V'
+  return ''
+}
+
+function readRowLabels(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  box: Box,
+  vx: number[],
+  hy: number[],
+  rows: number,
+): string[] {
+  const cellW = median(vx.slice(1).map((v, i) => v - vx[i])) || 12
+  const left = readNumberStrip(data, imgW, imgH, {
+    x0: Math.max(0, Math.round(box.x + vx[0] - cellW * 3.2)),
+    x1: Math.max(0, Math.round(box.x + vx[0] - 1)),
+    hy,
+    boxY: box.y,
+    count: rows,
+    axis: 'row',
+    prefer: 'maxX',
+  })
+  const right = readNumberStrip(data, imgW, imgH, {
+    x0: Math.min(imgW - 1, Math.round(box.x + vx[vx.length - 1] + 1)),
+    x1: Math.min(imgW - 1, Math.round(box.x + vx[vx.length - 1] + cellW * 3.4)),
+    hy,
+    boxY: box.y,
+    count: rows,
+    axis: 'row',
+    prefer: 'minX',
+  })
+  const picked = left.score >= right.score ? left : right
+  const repaired = repairSequence(picked.labels, rows)
+  if (repaired) return repaired
+  return fallbackRows(rows)
+}
+
+function readColLabels(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  box: Box,
+  vx: number[],
+  hy: number[],
+  cols: number,
+): string[] {
+  const cellH = median(hy.slice(1).map((v, i) => v - hy[i])) || 12
+  const below = readNumberStrip(data, imgW, imgH, {
+    y0: Math.min(imgH - 1, Math.round(box.y + hy[hy.length - 1] + 1)),
+    y1: Math.min(imgH - 1, Math.round(box.y + hy[hy.length - 1] + cellH * 1.8)),
+    vx,
+    boxX: box.x,
+    count: cols,
+    axis: 'col',
+    prefer: 'minY',
+  })
+  const above = readNumberStrip(data, imgW, imgH, {
+    y0: Math.max(0, Math.round(box.y + hy[0] - cellH * 1.8)),
+    y1: Math.max(0, Math.round(box.y + hy[0] - 1)),
+    vx,
+    boxX: box.x,
+    count: cols,
+    axis: 'col',
+    prefer: 'maxY',
+  })
+  const picked = below.score >= above.score ? below : above
+  const repaired = repairSequence(picked.labels, cols)
+  if (repaired) return repaired
+  return fallbackCols(cols)
+}
+
+type Prefer = 'minX' | 'maxX' | 'minY' | 'maxY'
+
+type StripArgs =
+  | { axis: 'row'; x0: number; x1: number; hy: number[]; boxY: number; count: number; prefer: Prefer }
+  | { axis: 'col'; y0: number; y1: number; vx: number[]; boxX: number; count: number; prefer: Prefer }
+
+function readNumberStrip(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  args: StripArgs,
+): { labels: string[]; score: number } {
+  const labels = new Array<string>(args.count).fill('')
+  let hits = 0
+  let conf = 0
+  const digitTemplates = numberGlyphs()
+  for (let i = 0; i < args.count; i++) {
+    let x0: number
+    let x1: number
+    let y0: number
+    let y1: number
+    if (args.axis === 'row') {
+      x0 = Math.min(args.x0, args.x1)
+      x1 = Math.max(args.x0, args.x1)
+      y0 = Math.round(args.boxY + args.hy[i])
+      y1 = Math.round(args.boxY + args.hy[i + 1])
+    } else {
+      y0 = Math.min(args.y0, args.y1)
+      y1 = Math.max(args.y0, args.y1)
+      x0 = Math.round(args.boxX + args.vx[i])
+      x1 = Math.round(args.boxX + args.vx[i + 1])
+    }
+    const read = readNumberInRect(data, imgW, imgH, x0, y0, x1, y1, digitTemplates, args.prefer)
+    if (read) {
+      labels[i] = read.text
+      hits++
+      conf += read.score
+    }
+  }
+  const score = args.count ? hits / args.count * 0.7 + (hits ? conf / hits : 0) * 0.3 : 0
+  return { labels, score: hits >= Math.max(2, Math.ceil(args.count * 0.25)) ? score : 0 }
+}
+
+function readNumberInRect(
+  data: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  templates: ReturnType<typeof glyphsFor>,
+  prefer?: Prefer,
+): { text: string; score: number } | null {
+  const xa = Math.max(0, Math.min(x0, x1))
+  const xb = Math.min(imgW - 1, Math.max(x0, x1))
+  const ya = Math.max(0, Math.min(y0, y1))
+  const yb = Math.min(imgH - 1, Math.max(y0, y1))
+  const w = xb - xa + 1
+  const h = yb - ya + 1
+  if (w < 3 || h < 4) return null
+  const lums: number[] = []
+  for (let y = ya; y <= yb; y++) {
+    for (let x = xa; x <= xb; x++) {
+      const p = (y * imgW + x) * 4
+      lums.push(0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2])
+    }
+  }
+  const paper = percentileNum(lums, 0.78)
+  const bits = new Uint8Array(w * h)
+  const cut = Math.max(16, paper * 0.16)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      bits[y * w + x] = lums[y * w + x] < paper - cut ? 1 : 0
+    }
+  }
+  const bounds = prefer ? nearestInk(bits, w, h, prefer) : inkBounds(bits, w, h)
+  if (!bounds) return null
+  if (bounds.w > w * 0.95 && bounds.h > h * 0.95) return null
+  const crop = cropBits(bits, w, bounds)
+  const whole = matchGlyph(crop.bits, crop.w, crop.h, templates)
+  if (whole && whole.score >= 0.5 && whole.text.length <= 2) return { text: whole.text, score: whole.score }
+  const parts = splitDigits(crop.bits, crop.w, crop.h)
+  let text = ''
+  let score = 0
+  for (const part of parts) {
+    const pb = inkBounds(part.bits, part.w, part.h)
+    if (!pb) continue
+    const glyph = cropBits(part.bits, part.w, pb)
+    const hit = matchGlyph(glyph.bits, glyph.w, glyph.h, templates)
+    if (!hit || hit.score < 0.44 || hit.text.length > 1) return text ? { text, score: score / Math.max(1, text.length) } : null
+    text += hit.text
+    score += hit.score
+  }
+  if (!text || text.length > 3) return null
+  return { text, score: score / text.length }
+}
+
+function nearestInk(
+  bits: Uint8Array,
+  w: number,
+  h: number,
+  prefer: Prefer,
+): { x: number; y: number; w: number; h: number; count: number } | null {
+  const seen = new Uint8Array(bits.length)
+  const comps: { x: number; y: number; w: number; h: number; count: number; rank: number }[] = []
+  const stack: number[] = []
+  for (let i = 0; i < bits.length; i++) {
+    if (!bits[i] || seen[i]) continue
+    let minX = w
+    let minY = h
+    let maxX = 0
+    let maxY = 0
+    let count = 0
+    stack.push(i)
+    seen[i] = 1
+    while (stack.length) {
+      const cur = stack.pop()!
+      const x = cur % w
+      const y = (cur / w) | 0
+      count++
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+      const neigh = [cur - 1, cur + 1, cur - w, cur + w]
+      for (const n of neigh) {
+        if (n < 0 || n >= bits.length || seen[n] || !bits[n]) continue
+        const nx = n % w
+        if (Math.abs(nx - x) + Math.abs(((n / w) | 0) - y) !== 1) continue
+        seen[n] = 1
+        stack.push(n)
+      }
+    }
+    const bw = maxX - minX + 1
+    const bh = maxY - minY + 1
+    if (count < 4 || bh < 3 || bw < 2) continue
+    if (bh > h * 0.98 && bw > w * 0.9) continue
+    const rank =
+      prefer === 'minX' ? minX : prefer === 'maxX' ? w - 1 - maxX : prefer === 'minY' ? minY : h - 1 - maxY
+    comps.push({ x: minX, y: minY, w: bw, h: bh, count, rank })
+  }
+  if (!comps.length) return null
+  comps.sort((a, b) => a.rank - b.rank || b.count - a.count)
+  const seed = comps[0]
+  let x0 = seed.x
+  let y0 = seed.y
+  let x1 = seed.x + seed.w - 1
+  let y1 = seed.y + seed.h - 1
+  let count = seed.count
+  for (const c of comps.slice(1)) {
+    const gapX = Math.max(0, Math.max(c.x, x0) - Math.min(c.x + c.w - 1, x1) - 1)
+    const overlapY = Math.min(c.y + c.h, y1 + 1) - Math.max(c.y, y0)
+    if (gapX <= Math.max(3, seed.h * 0.45) && overlapY > seed.h * 0.35) {
+      x0 = Math.min(x0, c.x)
+      y0 = Math.min(y0, c.y)
+      x1 = Math.max(x1, c.x + c.w - 1)
+      y1 = Math.max(y1, c.y + c.h - 1)
+      count += c.count
+    }
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, count }
+}
+
+function percentileNum(values: number[], p: number): number {
+  if (!values.length) return 200
+  const copy = values.slice().sort((a, b) => a - b)
+  return copy[Math.min(copy.length - 1, Math.floor(p * (copy.length - 1)))]
+}
+
+function repairSequence(labels: string[], count: number): string[] | null {
+  const nums = labels.map((v) => {
+    const n = Number(v)
+    return Number.isFinite(n) && v !== '' && n >= 0 && n <= 120 ? n : null
+  })
+  let bestStart = 0
+  let bestStep = -1
+  let bestHits = 0
+  for (const step of [-1, 1]) {
+    for (let start = 0; start <= 80; start++) {
+      let hits = 0
+      for (let i = 0; i < count; i++) {
+        const expect = start + step * i
+        if (expect < 1 || expect > 99) continue
+        if (nums[i] === expect) hits++
+      }
+      if (hits > bestHits) {
+        bestHits = hits
+        bestStart = start
+        bestStep = step
+      }
+    }
+  }
+  if (bestHits < Math.max(2, Math.ceil(count * 0.3))) return null
+  const out: string[] = []
+  for (let i = 0; i < count; i++) {
+    const expect = bestStart + bestStep * i
+    if (expect < 1) return null
+    out.push(String(expect))
+  }
+  const maxLabel = Math.max(...out.map((v) => Number(v)))
+  if (bestHits < Math.ceil(count * 0.5) && !out.includes('1') && maxLabel <= count + 2) return null
+  return out
+}
+
+function trimSharedRows(grids: DetectedGrid[]): DetectedGrid[] {
+  const out = grids.map((g) => ({ ...g, cells: [...g.cells], empty: [...g.empty], outside: [...g.outside], marks: [...g.marks], rowLabels: [...g.rowLabels], colLabels: [...g.colLabels] }))
+  for (let i = 0; i < out.length - 1; i++) {
+    const a = out[i]
+    const b = out[i + 1]
+    if (a.rows < 4) continue
+    const last = a.rowLabels[a.rowLabels.length - 1]
+    const first = b.rowLabels[0]
+    if (!last || last !== first) continue
+    a.rows -= 1
+    a.cells = a.cells.slice(0, a.cols * a.rows)
+    a.empty = a.empty.slice(0, a.cols * a.rows)
+    a.outside = a.outside.slice(0, a.cols * a.rows)
+    a.marks = a.marks.slice(0, a.cols * a.rows)
+    a.rowLabels = a.rowLabels.slice(0, a.rows)
+  }
+  return out
+}
+
+function fallbackRows(rows: number): string[] {
+  return Array.from({ length: rows }, (_, i) => String(rows - i))
+}
+
+function fallbackCols(cols: number): string[] {
+  return Array.from({ length: cols }, (_, i) => String(cols - i))
 }
