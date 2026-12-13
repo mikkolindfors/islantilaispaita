@@ -1,1 +1,40 @@
-# islantilaispaita
+# Islantilaispaita
+
+Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttöliittymä on suomeksi.
+
+## Käyttö
+
+1. Luo paita ja anna sille nimi.
+2. Lataa yksi tai useampi kuva tai ota kuva kameralla.
+3. Sovellus etsii kuvasta kaavioruudukot, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen.
+4. Valitse paletista väri ja vaihda se. Muutos päivittyy kaikkiin paidan ruudukoihin.
+
+Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa.
+
+HEIC-kuvat eivät aukea kaikissa selaimissa. Käytä silloin JPG- tai PNG-kuvaa.
+
+## Kehitys
+
+```bash
+npm install
+npm run dev
+```
+
+Tuotantoversio:
+
+```bash
+npm run build
+npm run preview
+```
+
+## GitHub Pages
+
+Build on staattinen. Oletus-`base` on `./`, joten sivusto toimii myös alihakemistossa.
+
+Jos haluat juuripolun tai tietyn Pages-polun:
+
+```bash
+VITE_BASE=/islantilaispaita/ npm run build
+```
+
+Julkaise `dist`-kansio. Reititys käyttää hash-osoitteita (`#/paita/...`), joten palvelimen uudelleenohjausta ei tarvita.
