@@ -11,6 +11,7 @@ Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttölii
 5. Yhdistä paletin värejä: valitse vähintään kaksi väriä ja säilytettävä väri. Kaikki valitut ruudut vaihtuvat samaan väriin.
 6. Jos tunnistus meni väärin, maalaa yksittäisiä ruutuja paletin värillä tai tyhjänä.
 7. Lisää rivi tai sarake kopioimalla valittu viereinen, tai poista rivi tai sarake. Numerot päivittyvät, kun ne muodostavat yhtenäisen sarjan.
+8. Lataa paidan ruudukot PDF:nä tulostusta varten. Jokainen ruudukko on omalla sivullaan väreineen, tyhjine ruutuineen, merkkeineen ja numerointeineen.
 
 Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa.
 
