@@ -388,15 +388,13 @@ function GridView({ grid }: { grid: Grid }) {
         const x = padL + c * cell
         const y = padT + r * cell
         const empty = Boolean(grid.empty?.[i])
-        if (!empty) {
-          ctx.fillStyle = grid.cells[i] ?? '#ddd'
-          ctx.fillRect(x, y, cell, cell)
-        }
+        ctx.fillStyle = empty ? '#f7f4ee' : (grid.cells[i] ?? '#ddd')
+        ctx.fillRect(x, y, cell, cell)
         ctx.strokeStyle = empty ? 'rgba(40, 58, 66, 0.55)' : 'rgba(40, 58, 66, 0.35)'
         ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
         const mark = grid.marks?.[i]
         if (mark) {
-          const fill = empty ? '#1c3038' : grid.cells[i] ?? '#ddd'
+          const fill = empty ? '#f7f4ee' : grid.cells[i] ?? '#ddd'
           const ink = contrastInk(fill)
           ctx.font = `700 ${Math.max(10, Math.round(cell * (mark.length > 1 ? 0.5 : 0.64)))}px "Nunito Sans", sans-serif`
           ctx.textAlign = 'center'
