@@ -29,9 +29,11 @@ npm run preview
 
 ## GitHub Pages
 
+Sivusto julkaistaan osoitteeseen https://mikkolindfors.github.io/islantilaispaita/
+
 Build on staattinen. Oletus-`base` on `./`, joten sivusto toimii myös alihakemistossa.
 
-Jos haluat juuripolun tai tietyn Pages-polun:
+GitHub Actions -julkaisu (`main`) rakentaa sovelluksen Pages-polulla:
 
 ```bash
 VITE_BASE=/islantilaispaita/ npm run build
