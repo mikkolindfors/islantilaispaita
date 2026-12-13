@@ -1214,6 +1214,7 @@ function detectMark(
   const hit = matchGlyph(crop.bits, crop.w, crop.h, templates)
   const wide = crop.w > crop.h * 1.12
   if (!hit || hit.score < 0.42 || frac > 0.34) return ''
+  if (bounds.w > w * 0.72 || bounds.h > h * 0.8) return ''
   const text = hit.text.toUpperCase()
   if (text === 'VV' || (text === 'V' && wide)) return 'VV'
   if (text === 'V') return 'V'
