@@ -5,6 +5,7 @@ import { drawGrid, gridMetrics, labelsOrFallback } from './lib/gridDraw'
 import {
   insertCol,
   insertRow,
+  knittingColLabels,
   mergeColors,
   paintCell,
   removeCol,
@@ -125,7 +126,7 @@ export default function App() {
             outside: grid.outside,
             marks: grid.marks.map((mark) => vOnlyMark(mark)),
             rowLabels: grid.rowLabels,
-            colLabels: grid.colLabels,
+            colLabels: knittingColLabels(grid.cols),
           })
         })
       } catch (error) {
@@ -247,6 +248,20 @@ export default function App() {
     )
   }
 
+  function toggleGridCollapsed(gridId: string) {
+    if (!current) return
+    persist(
+      sweaters.map((sweater) =>
+        sweater.id === current.id
+          ? touch({
+              ...sweater,
+              grids: sweater.grids.map((grid) => (grid.id === gridId ? { ...grid, collapsed: !grid.collapsed } : grid)),
+            })
+          : sweater,
+      ),
+    )
+  }
+
   async function downloadPdf() {
     if (!current?.grids.length || pdfBusy) return
     setPdfBusy(true)
@@ -281,7 +296,8 @@ export default function App() {
               Nimeä paita, kuvaa tai lataa neulekaaviot ja saat jokaisesta ruudukosta oman digitaalisen version.
               Rivinumerot, sarakenumerot ja kavennin V luetaan kuvasta. Samat värit näkyvät yhteisenä
               palettina, ja värin voi vaihtaa kerralla. Värit voi yhdistää, ruutuja maalata, tyhjentää tai merkitä
-              V:llä, ja rivejä tai sarakkeita lisätä tai poistaa.
+              V:llä, rivejä tai sarakkeita lisätä tai poistaa, ja ruudukot voi pienentää. Sarakkeet numeroidaan oikealta
+              vasemmalle.
             </p>
             <form className="create" onSubmit={createSweater}>
               <label>
@@ -518,24 +534,41 @@ export default function App() {
               <p className="empty card">Ei vielä ruudukoita. Lataa kaaviokuva.</p>
             ) : (
               current.grids.map((grid) => (
-                <article className="card grid-card" key={grid.id}>
+                <article className={grid.collapsed ? 'card grid-card collapsed' : 'card grid-card'} key={grid.id}>
                   <header>
                     <div>
                       <h3>{grid.label}</h3>
                       <p>
                         {grid.cols} × {grid.rows} ruutua
                         {markCount(grid) ? ` · ${markCount(grid)} V-merkkiä` : ''}
+                        {grid.collapsed ? ' · pienennetty' : ''}
                       </p>
                     </div>
-                    <button className="ghost" type="button" onClick={() => removeGrid(grid.id)}>
-                      Poista
-                    </button>
+                    <div className="grid-actions">
+                      <button
+                        className="ghost"
+                        type="button"
+                        aria-expanded={!grid.collapsed}
+                        onClick={() => toggleGridCollapsed(grid.id)}
+                      >
+                        {grid.collapsed ? 'Laajenna' : 'Pienennä'}
+                      </button>
+                      <button className="ghost" type="button" onClick={() => removeGrid(grid.id)}>
+                        Poista
+                      </button>
+                    </div>
                   </header>
-                  <GridView grid={grid} paintOn={paintOn && Boolean(paint)} onPaint={(index) => paintGridCell(grid.id, index)} />
-                  <GridShapeEditor
-                    grid={grid}
-                    onChange={(next, note) => editGrid(grid.id, next, note)}
-                  />
+                  {grid.collapsed ? (
+                    <p className="hint collapsed-note">Ruudukko on pienennetty. Paina Laajenna, niin kaavio ja rivimuokkaus näkyvät taas.</p>
+                  ) : (
+                    <>
+                      <GridView grid={grid} paintOn={paintOn && Boolean(paint)} onPaint={(index) => paintGridCell(grid.id, index)} />
+                      <GridShapeEditor
+                        grid={grid}
+                        onChange={(next, note) => editGrid(grid.id, next, note)}
+                      />
+                    </>
+                  )}
                 </article>
               ))
             )}
@@ -562,12 +595,15 @@ function GridShapeEditor({ grid, onChange }: { grid: Grid; onChange: (next: Grid
   const rowIndex = Math.min(row, Math.max(0, grid.rows - 1))
   const colIndex = Math.min(col, Math.max(0, grid.cols - 1))
   const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
-  const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
+  const colLabels = knittingColLabels(grid.cols)
 
   return (
     <div className="shape">
       <h4>Rivit ja sarakkeet</h4>
-      <p className="hint">Uusi rivi tai sarake kopioidaan valitusta viereisestä. Voit maalata kopion sen jälkeen.</p>
+      <p className="hint">
+        Uusi rivi tai sarake kopioidaan valitusta viereisestä. Lisäyksen tai poiston jälkeen rivit numeroidaan alhaalta
+        1:stä ja sarakkeet oikealta 1:stä.
+      </p>
       <div className="shape-row">
         <label>
           Lähderivi

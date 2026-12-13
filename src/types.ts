@@ -11,10 +11,12 @@ export type Grid = {
   outside?: boolean[]
   /** Decrease mark. Only the letter V is stored; empty string if none. */
   marks?: string[]
-  /** Printed row numbers, top to bottom. */
+  /** Printed row numbers, top to bottom. After a row/column edit these are consecutive from 1 at the bottom. */
   rowLabels?: string[]
-  /** Printed column numbers, left to right. */
+  /** Column numbers, left to right. Always right-to-left: rightmost is 1. */
   colLabels?: string[]
+  /** When true, the on-screen grid is collapsed so the palette is easier to reach. */
+  collapsed?: boolean
 }
 
 export type Sweater = {

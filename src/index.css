@@ -235,6 +235,14 @@ button.ghost {
 .grids-head .hint { margin: 0; }
 .grid-card header { justify-content: space-between; align-items: start; }
 .grid-card header p { margin: 0; color: #4d6670; }
+.grid-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.grid-card.collapsed { padding-bottom: 16px; }
+.collapsed-note { margin: 4px 0 0; }
 
 .grid-fit {
   display: flex;
@@ -271,5 +279,6 @@ button.ghost {
   .top { flex-direction: column; align-items: start; }
   .note { text-align: left; max-width: none; }
   .sweater-list a { flex-direction: column; }
-  .actions button, .create button, .recolor button, .tools button, .merge-box button, .paint-box button, .shape-row button, .grids-head button { width: 100%; }
+  .actions button, .create button, .recolor button, .tools button, .merge-box button, .paint-box button, .shape-row button, .grids-head button, .grid-actions button { width: 100%; }
+  .grid-actions { width: 100%; }
 }
