@@ -1,5 +1,5 @@
 import { hexToRgb, luminance } from './color'
-import { vOnlyMark } from './gridEdit'
+import { knittingColLabels, vOnlyMark } from './gridEdit'
 import type { Grid } from '../types'
 
 export type GridMetrics = {
@@ -24,7 +24,7 @@ export function contrastInk(hex: string): string {
 
 export function gridMetrics(grid: Grid, cellSize?: number): GridMetrics {
   const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
-  const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
+  const colLabels = knittingColLabels(grid.cols)
   const cell = cellSize ?? (grid.cols > 24 ? 14 : grid.cols > 14 ? 18 : 22)
   if (cellSize == null) {
     return {

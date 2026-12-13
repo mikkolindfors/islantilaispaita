@@ -1,4 +1,4 @@
-import { normalizeGridMarks } from './gridEdit'
+import { normalizeGridColLabels, normalizeGridMarks } from './gridEdit'
 import type { StoreData, Sweater } from '../types'
 
 const KEY = 'islantilaispaita.v1'
@@ -15,7 +15,9 @@ export function loadStore(): StoreData {
       version: 1,
       sweaters: parsed.sweaters.map((sweater) => ({
         ...sweater,
-        grids: Array.isArray(sweater.grids) ? sweater.grids.map((grid) => normalizeGridMarks(grid)) : [],
+        grids: Array.isArray(sweater.grids)
+          ? sweater.grids.map((grid) => normalizeGridColLabels(normalizeGridMarks(grid)))
+          : [],
       })),
     }
   } catch {
