@@ -8,6 +8,9 @@ Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttölii
 2. Lataa yksi tai useampi kuva tai ota kuva kameralla.
 3. Sovellus etsii kuvasta kaavioruudukot, rivi- ja sarakenumerot sekä ruutujen kirjainmerkit, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen. Tyhjät ruudut piirretään reunuksina.
 4. Valitse paletista väri ja vaihda se. Muutos päivittyy kaikkiin paidan ruudukoihin.
+5. Yhdistä paletin värejä: valitse vähintään kaksi väriä ja säilytettävä väri. Kaikki valitut ruudut vaihtuvat samaan väriin.
+6. Jos tunnistus meni väärin, maalaa yksittäisiä ruutuja paletin värillä tai tyhjänä.
+7. Lisää rivi tai sarake kopioimalla valittu viereinen, tai poista rivi tai sarake. Numerot päivittyvät, kun ne muodostavat yhtenäisen sarjan.
 
 Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa.
 

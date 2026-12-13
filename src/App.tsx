@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fileToImageData, detectCharts } from './lib/detect'
 import { hexToRgb, luminance, paletteFromCells, unifyPalette } from './lib/color'
+import { insertCol, insertRow, mergeColors, paintCell, removeCol, removeRow, type Paint, type Side } from './lib/gridEdit'
 import { loadStore, saveStore, touch, uid } from './lib/storage'
 import type { Grid, Sweater } from './types'
 
@@ -19,6 +20,11 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [replacement, setReplacement] = useState('#1f4f73')
+  const [mergeOn, setMergeOn] = useState(false)
+  const [mergeSet, setMergeSet] = useState<string[]>([])
+  const [mergeKeep, setMergeKeep] = useState<string | null>(null)
+  const [paintOn, setPaintOn] = useState(false)
+  const [paint, setPaint] = useState<Paint | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
 
@@ -43,8 +49,14 @@ export default function App() {
     return paletteFromCells(current.grids.flatMap((g) => filledCells(g)))
   }, [current])
 
-  function persist(next: Sweater[]) {
+  function persist(next: Sweater[] | ((prev: Sweater[]) => Sweater[])) {
     setSweaters(next)
+  }
+
+  function updateCurrent(grids: Grid[], note: string) {
+    if (!current) return
+    persist(sweaters.map((sweater) => (sweater.id === current.id ? touch({ ...sweater, grids }) : sweater)))
+    setMessage(note)
   }
 
   function createSweater(event: React.FormEvent) {
@@ -155,6 +167,64 @@ export default function App() {
     setMessage('Väri vaihdettiin kaikkiin tämän paidan ruudukoihin.')
   }
 
+  function toggleMerge(hex: string) {
+    setMergeSet((prev) => {
+      const next = prev.includes(hex) ? prev.filter((item) => item !== hex) : [...prev, hex]
+      setMergeKeep((keep) => (keep && next.includes(keep) ? keep : (next[0] ?? null)))
+      return next
+    })
+  }
+
+  function mergeSelected() {
+    if (!current || mergeSet.length < 2 || !mergeKeep) return
+    const keep = mergeKeep.toLowerCase()
+    updateCurrent(
+      mergeColors(current.grids, mergeSet, keep),
+      `Yhdistettiin ${mergeSet.length} väriä väriin ${keep}.`,
+    )
+    setSelected(keep)
+    setReplacement(keep)
+    setMergeSet([keep])
+    setMergeKeep(keep)
+    if (paint?.kind === 'color' && mergeSet.map((h) => h.toLowerCase()).includes(paint.hex.toLowerCase())) {
+      setPaint({ kind: 'color', hex: keep })
+    }
+  }
+
+  function paintGridCell(gridId: string, index: number) {
+    if (!current || !paintOn || !paint) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) => {
+        if (sweater.id !== sweaterId) return sweater
+        const grid = sweater.grids.find((item) => item.id === gridId)
+        if (!grid) return sweater
+        const next = paintCell(grid, index, paint)
+        if (next === grid) return sweater
+        return touch({
+          ...sweater,
+          grids: sweater.grids.map((item) => (item.id === gridId ? next : item)),
+        })
+      }),
+    )
+  }
+
+  function editGrid(gridId: string, next: Grid, note: string) {
+    if (!current) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) =>
+        sweater.id === sweaterId
+          ? touch({
+              ...sweater,
+              grids: sweater.grids.map((item) => (item.id === gridId ? next : item)),
+            })
+          : sweater,
+      ),
+    )
+    setMessage(note)
+  }
+
   function removeGrid(gridId: string) {
     if (!current) return
     persist(
@@ -184,7 +254,8 @@ export default function App() {
             <p>
               Nimeä paita, kuvaa tai lataa neulekaaviot ja saat jokaisesta ruudukosta oman digitaalisen version.
               Rivinumerot, sarakenumerot ja kaventimet (V, VV) luetaan kuvasta. Samat värit näkyvät yhteisenä
-              palettina, ja värin voi vaihtaa kerralla.
+              palettina, ja värin voi vaihtaa kerralla. Värit voi yhdistää, ruutuja maalata ja rivejä tai sarakkeita
+              lisätä tai poistaa.
             </p>
             <form className="create" onSubmit={createSweater}>
               <label>
@@ -278,15 +349,22 @@ export default function App() {
                   {palette.map((entry) => {
                     const rgb = hexToRgb(entry.hex)
                     const dark = luminance(rgb) < 140
+                    const on = mergeOn ? mergeSet.includes(entry.hex) : selected === entry.hex
+                    const painting = paintOn && paint?.kind === 'color' && paint.hex === entry.hex
                     return (
                       <button
                         key={entry.hex}
                         type="button"
-                        className={selected === entry.hex ? 'swatch on' : 'swatch'}
+                        className={`${on || painting ? 'swatch on' : 'swatch'}${mergeOn && mergeSet.includes(entry.hex) ? ' picked' : ''}`}
                         style={{ background: entry.hex, color: dark ? '#f7fbfc' : '#1c3038' }}
                         onClick={() => {
+                          if (mergeOn) {
+                            toggleMerge(entry.hex)
+                            return
+                          }
                           setSelected(entry.hex)
                           setReplacement(entry.hex)
+                          if (paintOn) setPaint({ kind: 'color', hex: entry.hex })
                         }}
                       >
                         <span>{entry.hex}</span>
@@ -302,13 +380,78 @@ export default function App() {
                       type="color"
                       value={replacement}
                       onChange={(e) => setReplacement(e.target.value)}
-                      disabled={!selected}
+                      disabled={!selected || mergeOn}
                     />
                   </label>
-                  <button type="button" disabled={!selected} onClick={recolor}>
+                  <button type="button" disabled={!selected || mergeOn} onClick={recolor}>
                     Vaihda valittu väri
                   </button>
                 </div>
+                <div className="tools">
+                  <button
+                    type="button"
+                    className={mergeOn ? 'secondary' : 'ghost'}
+                    onClick={() => {
+                      setMergeOn((on) => {
+                        const next = !on
+                        if (next) setPaintOn(false)
+                        return next
+                      })
+                      setMergeSet(selected ? [selected] : [])
+                      setMergeKeep(selected)
+                    }}
+                  >
+                    {mergeOn ? 'Lopeta yhdistäminen' : 'Yhdistä värejä'}
+                  </button>
+                  <button
+                    type="button"
+                    className={paintOn ? 'secondary' : 'ghost'}
+                    onClick={() => {
+                      setPaintOn((on) => {
+                        const next = !on
+                        if (next) setMergeOn(false)
+                        return next
+                      })
+                      if (!paintOn && selected) setPaint({ kind: 'color', hex: selected })
+                    }}
+                  >
+                    {paintOn ? 'Lopeta maalaus' : 'Maalaa ruutuja'}
+                  </button>
+                </div>
+                {mergeOn ? (
+                  <div className="merge-box">
+                    <p className="hint">Valitse vähintään kaksi paletin väriä. Kaikki valitut ruudut vaihtuvat säilytettävään väriin kaikissa tämän paidan ruudukoissa.</p>
+                    <label>
+                      Säilytä tämä väri
+                      <select
+                        value={mergeKeep ?? ''}
+                        onChange={(e) => setMergeKeep(e.target.value)}
+                        disabled={mergeSet.length === 0}
+                      >
+                        {mergeSet.map((hex) => (
+                          <option key={hex} value={hex}>
+                            {hex}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="button" disabled={mergeSet.length < 2 || !mergeKeep} onClick={mergeSelected}>
+                      Yhdistä yhdeksi väriksi
+                    </button>
+                  </div>
+                ) : null}
+                {paintOn ? (
+                  <div className="paint-box">
+                    <p className="hint">Valitse paletista väri tai tyhjä ruutu ja napauta tai vedä ruudukossa.</p>
+                    <button
+                      type="button"
+                      className={paint?.kind === 'empty' ? 'secondary' : 'ghost'}
+                      onClick={() => setPaint({ kind: 'empty' })}
+                    >
+                      Tyhjä ruutu
+                    </button>
+                  </div>
+                ) : null}
               </>
             )}
           </section>
@@ -332,7 +475,11 @@ export default function App() {
                       Poista
                     </button>
                   </header>
-                  <GridView grid={grid} />
+                  <GridView grid={grid} paintOn={paintOn && Boolean(paint)} onPaint={(index) => paintGridCell(grid.id, index)} />
+                  <GridShapeEditor
+                    grid={grid}
+                    onChange={(next, note) => editGrid(grid.id, next, note)}
+                  />
                 </article>
               ))
             )}
@@ -351,18 +498,125 @@ function markCount(grid: Grid): number {
   return grid.marks?.filter(Boolean).length ?? 0
 }
 
-function GridView({ grid }: { grid: Grid }) {
+function GridShapeEditor({ grid, onChange }: { grid: Grid; onChange: (next: Grid, note: string) => void }) {
+  const [row, setRow] = useState(0)
+  const [col, setCol] = useState(0)
+  const [rowSide, setRowSide] = useState<Side>('before')
+  const [colSide, setColSide] = useState<Side>('before')
+  const rowIndex = Math.min(row, Math.max(0, grid.rows - 1))
+  const colIndex = Math.min(col, Math.max(0, grid.cols - 1))
+  const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
+  const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
+
+  return (
+    <div className="shape">
+      <h4>Rivit ja sarakkeet</h4>
+      <p className="hint">Uusi rivi tai sarake kopioidaan valitusta viereisestä. Voit maalata kopion sen jälkeen.</p>
+      <div className="shape-row">
+        <label>
+          Lähderivi
+          <select value={rowIndex} onChange={(e) => setRow(Number(e.target.value))}>
+            {rowLabels.map((label, i) => (
+              <option key={`${label}-${i}`} value={i}>
+                Rivi {label || i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Puoli
+          <select value={rowSide} onChange={(e) => setRowSide(e.target.value as Side)}>
+            <option value="before">Yläpuolelle</option>
+            <option value="after">Alapuolelle</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            const next = insertRow(grid, rowIndex, rowSide)
+            const inserted = rowSide === 'before' ? rowIndex : rowIndex + 1
+            setRow(inserted)
+            onChange(next, `Lisättiin rivi kopioimalla rivi ${rowLabels[rowIndex] || rowIndex + 1}.`)
+          }}
+        >
+          Lisää rivi
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          disabled={grid.rows <= 1}
+          onClick={() => {
+            const next = removeRow(grid, rowIndex)
+            setRow(Math.max(0, rowIndex - 1))
+            onChange(next, `Poistettiin rivi ${rowLabels[rowIndex] || rowIndex + 1}.`)
+          }}
+        >
+          Poista rivi
+        </button>
+      </div>
+      <div className="shape-row">
+        <label>
+          Lähdesarake
+          <select value={colIndex} onChange={(e) => setCol(Number(e.target.value))}>
+            {colLabels.map((label, i) => (
+              <option key={`${label}-${i}`} value={i}>
+                Sarake {label || i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Puoli
+          <select value={colSide} onChange={(e) => setColSide(e.target.value as Side)}>
+            <option value="before">Vasemmalle</option>
+            <option value="after">Oikealle</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            const next = insertCol(grid, colIndex, colSide)
+            const inserted = colSide === 'before' ? colIndex : colIndex + 1
+            setCol(inserted)
+            onChange(next, `Lisättiin sarake kopioimalla sarake ${colLabels[colIndex] || colIndex + 1}.`)
+          }}
+        >
+          Lisää sarake
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          disabled={grid.cols <= 1}
+          onClick={() => {
+            const next = removeCol(grid, colIndex)
+            setCol(Math.max(0, colIndex - 1))
+            onChange(next, `Poistettiin sarake ${colLabels[colIndex] || colIndex + 1}.`)
+          }}
+        >
+          Poista sarake
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function GridView({
+  grid,
+  paintOn,
+  onPaint,
+}: {
+  grid: Grid
+  paintOn: boolean
+  onPaint: (index: number) => void
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const painting = useRef(false)
+  const lastIndex = useRef(-1)
+
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
-    const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
-    const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
-    const cell = grid.cols > 24 ? 14 : grid.cols > 14 ? 18 : 22
-    const padL = Math.max(28, 10 + Math.max(...rowLabels.map((s) => s.length)) * 9)
-    const padB = 22
-    const padT = 6
-    const padR = 6
+    const { rowLabels, colLabels, cell, padL, padB, padT, padR } = gridMetrics(grid)
     canvas.width = padL + grid.cols * cell + padR
     canvas.height = padT + grid.rows * cell + padB
     const ctx = canvas.getContext('2d')
@@ -388,13 +642,15 @@ function GridView({ grid }: { grid: Grid }) {
         const x = padL + c * cell
         const y = padT + r * cell
         const empty = Boolean(grid.empty?.[i])
-        ctx.fillStyle = empty ? '#f7f4ee' : (grid.cells[i] ?? '#ddd')
-        ctx.fillRect(x, y, cell, cell)
+        if (!empty) {
+          ctx.fillStyle = grid.cells[i] ?? '#ddd'
+          ctx.fillRect(x, y, cell, cell)
+        }
         ctx.strokeStyle = empty ? 'rgba(40, 58, 66, 0.55)' : 'rgba(40, 58, 66, 0.35)'
         ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
         const mark = grid.marks?.[i]
         if (mark) {
-          const fill = empty ? '#f7f4ee' : grid.cells[i] ?? '#ddd'
+          const fill = empty ? '#1c3038' : grid.cells[i] ?? '#ddd'
           const ink = contrastInk(fill)
           ctx.font = `700 ${Math.max(10, Math.round(cell * (mark.length > 1 ? 0.5 : 0.64)))}px "Nunito Sans", sans-serif`
           ctx.textAlign = 'center'
@@ -414,11 +670,68 @@ function GridView({ grid }: { grid: Grid }) {
     canvas.style.width = `${Math.round(canvas.width * scale)}px`
     canvas.style.height = `${Math.round(canvas.height * scale)}px`
   }, [grid])
+
+  function cellAt(event: React.PointerEvent<HTMLCanvasElement>): number | null {
+    const canvas = ref.current
+    if (!canvas) return null
+    const rect = canvas.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    const x = ((event.clientX - rect.left) / rect.width) * canvas.width
+    const y = ((event.clientY - rect.top) / rect.height) * canvas.height
+    const { cell, padL, padT } = gridMetrics(grid)
+    const c = Math.floor((x - padL) / cell)
+    const r = Math.floor((y - padT) / cell)
+    if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) return null
+    return r * grid.cols + c
+  }
+
+  function paintAt(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (!paintOn) return
+    const index = cellAt(event)
+    if (index == null || index === lastIndex.current) return
+    lastIndex.current = index
+    onPaint(index)
+  }
+
   return (
     <div className="grid-fit">
-      <canvas ref={ref} className="grid-canvas" aria-label={`${grid.label}, ${grid.cols} kertaa ${grid.rows}`} />
+      <canvas
+        ref={ref}
+        className={paintOn ? 'grid-canvas painting' : 'grid-canvas'}
+        aria-label={`${grid.label}, ${grid.cols} kertaa ${grid.rows}`}
+        onPointerDown={(event) => {
+          if (!paintOn) return
+          painting.current = true
+          lastIndex.current = -1
+          event.currentTarget.setPointerCapture(event.pointerId)
+          paintAt(event)
+        }}
+        onPointerMove={(event) => {
+          if (!painting.current) return
+          paintAt(event)
+        }}
+        onPointerUp={() => {
+          painting.current = false
+          lastIndex.current = -1
+        }}
+        onPointerCancel={() => {
+          painting.current = false
+          lastIndex.current = -1
+        }}
+      />
     </div>
   )
+}
+
+function gridMetrics(grid: Grid) {
+  const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
+  const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
+  const cell = grid.cols > 24 ? 14 : grid.cols > 14 ? 18 : 22
+  const padL = Math.max(28, 10 + Math.max(1, ...rowLabels.map((s) => s.length)) * 9)
+  const padB = 22
+  const padT = 6
+  const padR = 6
+  return { rowLabels, colLabels, cell, padL, padB, padT, padR }
 }
 
 function labelsOrFallback(labels: string[] | undefined, count: number): string[] {
