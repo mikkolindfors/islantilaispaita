@@ -1,4 +1,5 @@
 import { hexToRgb, luminance } from './color'
+import { vOnlyMark } from './gridEdit'
 import type { Grid } from '../types'
 
 export type GridMetrics = {
@@ -87,11 +88,11 @@ export function drawGrid(ctx: CanvasRenderingContext2D, grid: Grid, cellSize?: n
       ctx.strokeStyle = empty ? 'rgba(40, 58, 66, 0.55)' : 'rgba(40, 58, 66, 0.35)'
       ctx.lineWidth = Math.max(1, cell / 22)
       ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
-      const mark = grid.marks?.[i]
+      const mark = vOnlyMark(grid.marks?.[i])
       if (mark) {
-        const fill = empty ? '#1c3038' : (grid.cells[i] ?? '#ddd')
+        const fill = empty ? '#f7fbfc' : (grid.cells[i] ?? '#ddd')
         const ink = contrastInk(fill)
-        ctx.font = `700 ${Math.max(10, Math.round(cell * (mark.length > 1 ? 0.5 : 0.64)))}px "Nunito Sans", sans-serif`
+        ctx.font = `700 ${Math.max(10, Math.round(cell * 0.64))}px "Nunito Sans", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.lineWidth = Math.max(3, cell * 0.14)

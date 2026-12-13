@@ -1,6 +1,31 @@
 import type { Grid } from '../types'
 
-export type Paint = { kind: 'color'; hex: string } | { kind: 'empty' }
+export type Paint =
+  | { kind: 'color'; hex: string }
+  | { kind: 'empty' }
+  | { kind: 'mark'; mark: 'V' }
+  | { kind: 'unmark' }
+
+/** Keep only the decrease letter V. Older VV marks collapse to V. */
+export function vOnlyMark(mark: string | undefined): string {
+  const text = (mark ?? '').trim().toUpperCase()
+  if (text === 'V' || text === 'VV') return 'V'
+  return ''
+}
+
+export function normalizeMarks(marks: string[] | undefined, count: number): string[] {
+  const next = new Array<string>(count).fill('')
+  if (!marks) return next
+  for (let i = 0; i < count; i++) next[i] = vOnlyMark(marks[i])
+  return next
+}
+
+export function normalizeGridMarks(grid: Grid): Grid {
+  const n = grid.cols * grid.rows
+  const marks = normalizeMarks(grid.marks, n)
+  if (grid.marks && grid.marks.length === n && grid.marks.every((mark, i) => mark === marks[i])) return grid
+  return { ...grid, marks }
+}
 
 export type Side = 'before' | 'after'
 
@@ -12,9 +37,7 @@ function bools(grid: Grid, key: 'empty' | 'outside'): boolean[] {
 }
 
 function marksOf(grid: Grid): string[] {
-  const n = grid.cols * grid.rows
-  if (grid.marks && grid.marks.length === n) return grid.marks.slice()
-  return new Array<string>(n).fill('')
+  return normalizeMarks(grid.marks, grid.cols * grid.rows)
 }
 
 function labelsOf(labels: string[] | undefined, count: number): string[] {
@@ -79,14 +102,32 @@ export function paintCell(grid: Grid, index: number, paint: Paint): Grid {
   const cells = grid.cells.slice()
   const empty = bools(grid, 'empty')
   const outside = bools(grid, 'outside')
-  outside[index] = false
+  const marks = marksOf(grid)
+  const nextOutside = false
   if (paint.kind === 'empty') {
+    if (empty[index] && !outside[index]) return grid
     empty[index] = true
-  } else {
-    empty[index] = false
-    cells[index] = paint.hex.toLowerCase()
+    outside[index] = nextOutside
+    return { ...grid, cells, empty, outside, marks }
   }
-  return { ...grid, cells, empty, outside }
+  if (paint.kind === 'mark') {
+    if (marks[index] === 'V' && !outside[index]) return grid
+    marks[index] = 'V'
+    outside[index] = nextOutside
+    return { ...grid, cells, empty, outside, marks }
+  }
+  if (paint.kind === 'unmark') {
+    if (!marks[index] && !outside[index]) return grid
+    marks[index] = ''
+    outside[index] = nextOutside
+    return { ...grid, cells, empty, outside, marks }
+  }
+  const hex = paint.hex.toLowerCase()
+  if (!empty[index] && !outside[index] && (cells[index] ?? '').toLowerCase() === hex) return grid
+  empty[index] = false
+  outside[index] = nextOutside
+  cells[index] = hex
+  return { ...grid, cells, empty, outside, marks }
 }
 
 export function mergeColors(grids: Grid[], from: string[], keep: string): Grid[] {

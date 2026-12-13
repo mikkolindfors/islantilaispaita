@@ -1,4 +1,4 @@
-/** Lightweight glyph matching for chart digits and decrease letters. */
+/** Lightweight glyph matching for chart digits and the decrease letter V. */
 
 export type Glyph = {
   text: string

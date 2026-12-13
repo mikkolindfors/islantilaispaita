@@ -9,7 +9,7 @@ export type Grid = {
   empty?: boolean[]
   /** True when the cell is outside the drawn chart (taper / missing square). */
   outside?: boolean[]
-  /** Decrease or other marks such as V or VV. Empty string if none. */
+  /** Decrease mark. Only the letter V is stored; empty string if none. */
   marks?: string[]
   /** Printed row numbers, top to bottom. */
   rowLabels?: string[]

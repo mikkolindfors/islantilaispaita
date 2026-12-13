@@ -2,7 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { fileToImageData, detectCharts } from './lib/detect'
 import { hexToRgb, luminance, paletteFromCells, unifyPalette } from './lib/color'
 import { drawGrid, gridMetrics, labelsOrFallback } from './lib/gridDraw'
-import { insertCol, insertRow, mergeColors, paintCell, removeCol, removeRow, type Paint, type Side } from './lib/gridEdit'
+import {
+  insertCol,
+  insertRow,
+  mergeColors,
+  paintCell,
+  removeCol,
+  removeRow,
+  vOnlyMark,
+  type Paint,
+  type Side,
+} from './lib/gridEdit'
 import { downloadSweaterPdf } from './lib/pdf'
 import { loadStore, saveStore, touch, uid } from './lib/storage'
 import type { Grid, Sweater } from './types'
@@ -113,7 +123,7 @@ export default function App() {
             cells: grid.cells,
             empty: grid.empty,
             outside: grid.outside,
-            marks: grid.marks,
+            marks: grid.marks.map((mark) => vOnlyMark(mark)),
             rowLabels: grid.rowLabels,
             colLabels: grid.colLabels,
           })
@@ -269,9 +279,9 @@ export default function App() {
             <h1>Tee kaavioista selkeä ruudukko</h1>
             <p>
               Nimeä paita, kuvaa tai lataa neulekaaviot ja saat jokaisesta ruudukosta oman digitaalisen version.
-              Rivinumerot, sarakenumerot ja kaventimet (V, VV) luetaan kuvasta. Samat värit näkyvät yhteisenä
-              palettina, ja värin voi vaihtaa kerralla. Värit voi yhdistää, ruutuja maalata ja rivejä tai sarakkeita
-              lisätä tai poistaa.
+              Rivinumerot, sarakenumerot ja kavennin V luetaan kuvasta. Samat värit näkyvät yhteisenä
+              palettina, ja värin voi vaihtaa kerralla. Värit voi yhdistää, ruutuja maalata, tyhjentää tai merkitä
+              V:llä, ja rivejä tai sarakkeita lisätä tai poistaa.
             </p>
             <form className="create" onSubmit={createSweater}>
               <label>
@@ -358,7 +368,7 @@ export default function App() {
           <section className="card">
             <h2>Yhteinen paletti</h2>
             {palette.length === 0 ? (
-              <p className="empty">Paletti syntyy, kun ruudukot on luettu.</p>
+              <p className="empty">Paletti syntyy, kun ruudukot on luettu. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
             ) : (
               <>
                 <div className="palette">
@@ -403,10 +413,15 @@ export default function App() {
                     Vaihda valittu väri
                   </button>
                 </div>
+              </>
+            )}
+            {current.grids.length ? (
+              <>
                 <div className="tools">
                   <button
                     type="button"
                     className={mergeOn ? 'secondary' : 'ghost'}
+                    disabled={palette.length < 2}
                     onClick={() => {
                       setMergeOn((on) => {
                         const next = !on
@@ -428,7 +443,10 @@ export default function App() {
                         if (next) setMergeOn(false)
                         return next
                       })
-                      if (!paintOn && selected) setPaint({ kind: 'color', hex: selected })
+                      if (!paintOn) {
+                        if (selected) setPaint({ kind: 'color', hex: selected })
+                        else if (!paint) setPaint({ kind: 'empty' })
+                      }
                     }}
                   >
                     {paintOn ? 'Lopeta maalaus' : 'Maalaa ruutuja'}
@@ -458,18 +476,32 @@ export default function App() {
                 ) : null}
                 {paintOn ? (
                   <div className="paint-box">
-                    <p className="hint">Valitse paletista väri tai tyhjä ruutu ja napauta tai vedä ruudukossa.</p>
+                    <p className="hint">Valitse paletista väri, tyhjennä ruutu tai merkitse V. Napauta tai vedä ruudukossa.</p>
                     <button
                       type="button"
                       className={paint?.kind === 'empty' ? 'secondary' : 'ghost'}
                       onClick={() => setPaint({ kind: 'empty' })}
                     >
-                      Tyhjä ruutu
+                      Tyhjennä ruutu
+                    </button>
+                    <button
+                      type="button"
+                      className={paint?.kind === 'mark' ? 'secondary' : 'ghost'}
+                      onClick={() => setPaint({ kind: 'mark', mark: 'V' })}
+                    >
+                      Lisää V
+                    </button>
+                    <button
+                      type="button"
+                      className={paint?.kind === 'unmark' ? 'secondary' : 'ghost'}
+                      onClick={() => setPaint({ kind: 'unmark' })}
+                    >
+                      Poista V
                     </button>
                   </div>
                 ) : null}
               </>
-            )}
+            ) : null}
           </section>
 
           <section className="grids">
@@ -492,7 +524,7 @@ export default function App() {
                       <h3>{grid.label}</h3>
                       <p>
                         {grid.cols} × {grid.rows} ruutua
-                        {markCount(grid) ? ` · ${markCount(grid)} merkkiä` : ''}
+                        {markCount(grid) ? ` · ${markCount(grid)} V-merkkiä` : ''}
                       </p>
                     </div>
                     <button className="ghost" type="button" onClick={() => removeGrid(grid.id)}>
@@ -519,7 +551,7 @@ function filledCells(grid: Grid): string[] {
 }
 
 function markCount(grid: Grid): number {
-  return grid.marks?.filter(Boolean).length ?? 0
+  return grid.marks?.filter((mark) => vOnlyMark(mark) === 'V').length ?? 0
 }
 
 function GridShapeEditor({ grid, onChange }: { grid: Grid; onChange: (next: Grid, note: string) => void }) {
