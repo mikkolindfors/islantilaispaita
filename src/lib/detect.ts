@@ -198,9 +198,20 @@ function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: num
 
   const split: Box[] = []
   for (const box of scored) split.push(...splitGaps(box, dens, ver, hor, w))
-  const normalized = normalizePeriods(split)
+  const refreshed = split.map((box) => refreshPeriod(box, hor, ver, w))
+  const normalized = normalizePeriods(refreshed)
   normalized.sort((a, b) => (Math.floor(a.y / 24) - Math.floor(b.y / 24)) || a.x - b.x)
   return normalized
+}
+
+function refreshPeriod(box: Box, hor: Uint8Array, ver: Uint8Array, w: number): Box {
+  const px = estimatePeriod(project(ver, w, box, 'x'), 6, 36)
+  const py = estimatePeriod(project(hor, w, box, 'y'), 6, 36)
+  return {
+    ...box,
+    px: px?.period ?? box.px,
+    py: py?.period ?? box.py,
+  }
 }
 
 function mergeNearby(boxes: Comp[]): Comp[] {
@@ -426,12 +437,13 @@ function autocorrPeriod(sig: Float32Array, lo: number, hi: number): { period: nu
     }
   }
   if (best < 0.08) return null
-  // Prefer a stronger fundamental if the best lag looks like a half-period.
-  if (bestP * 2 <= maxP && (scores[bestP * 2] ?? 0) > Math.max(0.16, best * 0.55)) {
+  // Prefer the stitch period when the strongest lag is a half-cell edge.
+  if (bestP * 2 <= maxP) {
     const doubled = bestP * 2
-    if ((scores[doubled] ?? 0) >= (scores[bestP] ?? 0) * 0.55) {
+    const doubledScore = scores[doubled] ?? 0
+    if (doubledScore >= Math.max(0.14, best * 0.42)) {
       bestP = doubled
-      best = scores[doubled] ?? best
+      best = doubledScore
     }
   }
   return { period: bestP, score: best }
@@ -509,7 +521,13 @@ function splitGaps(box: Box, dens: Float32Array, ver: Uint8Array, hor: Uint8Arra
       if (b - a >= Math.max(28, piece.px * 2.2)) out.push({ ...piece, x: piece.x + a, w: b - a })
     }
   }
-  return out.length ? out : [box]
+  const piecesOut = out.length ? out : [box]
+  if (piecesOut.length === 1 && piecesOut[0].x === box.x && piecesOut[0].y === box.y && piecesOut[0].w === box.w && piecesOut[0].h === box.h) {
+    return piecesOut
+  }
+  const nested: Box[] = []
+  for (const piece of piecesOut) nested.push(...splitGaps(piece, dens, ver, hor, w))
+  return nested.length ? nested : piecesOut
 }
 
 function gapSpans(density: Float32Array, structure: Float32Array, period: number, length: number): [number, number][] {
@@ -548,8 +566,8 @@ function extractGrid(
   ver: Uint8Array,
   box: Box,
 ): DetectedGrid | null {
-  const vx = linePositions(project(ver, imgW, box, 'x'), box.px)
-  const hy = linePositions(project(hor, imgW, box, 'y'), box.py)
+  const vx = alignedLines(project(ver, imgW, box, 'x'), box.px, box.w)
+  const hy = alignedLines(project(hor, imgW, box, 'y'), box.py, box.h)
   if (vx.length < 4 || hy.length < 4) return null
   const cols = vx.length - 1
   const rows = hy.length - 1
@@ -563,7 +581,20 @@ function extractGrid(
   }
   const trimmed = trimNarrowEdges(vx, samples, cols, rows)
   const paper = estimatePaper(data, imgW, imgH, box)
-  const gutted = dropNumberGutters(data, imgW, imgH, box, trimmed.lines, hy, trimmed.samples, trimmed.cols, rows, paper)
+  const gutted = dropNumberGutters(
+    data,
+    imgW,
+    imgH,
+    hor,
+    ver,
+    box,
+    trimmed.lines,
+    hy,
+    trimmed.samples,
+    trimmed.cols,
+    rows,
+    paper,
+  )
   if (gutted.cols < 3 || gutted.rows < 3) return null
   const clustered = clusterColors(gutted.samples, 40)
   const cells = clustered.indexOf.map((idx) => rgbToHex(clustered.colors[idx] ?? gutted.samples[0]))
@@ -594,6 +625,8 @@ function dropNumberGutters(
   data: Uint8ClampedArray,
   imgW: number,
   imgH: number,
+  hor: Uint8Array,
+  ver: Uint8Array,
   box: Box,
   vx: number[],
   hy: number[],
@@ -611,11 +644,43 @@ function dropNumberGutters(
   const dropCol = (atStart: boolean) => {
     if (width < 4) return false
     let hits = 0
+    let framed = 0
     for (let r = 0; r < height; r++) {
       const c = atStart ? 0 : width - 1
-      if (looksLikeNumberCell(data, imgW, imgH, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1], paper)) hits++
+      const coverage = frameCoverage(hor, ver, imgW, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1])
+      if (coverage >= 0.1) framed++
+      if (looksLikeNumberCell(data, imgW, imgH, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1], paper, coverage)) hits++
     }
-    if (hits < Math.max(2, Math.ceil(height * 0.4))) return false
+    let cov = 0
+    let paperish = 0
+    for (let r = 0; r < height; r++) {
+      const c = atStart ? 0 : width - 1
+      cov += frameCoverage(hor, ver, imgW, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1])
+      if (isEmptyFill(cells[r * width + c], paper)) paperish++
+    }
+    const meanCov = cov / height
+    let neighborCov = 0
+    const neighbor = atStart ? 1 : width - 2
+    for (let r = 0; r < height; r++) {
+      neighborCov += frameCoverage(hor, ver, imgW, box, linesX[neighbor], linesX[neighbor + 1], linesY[r], linesY[r + 1])
+    }
+    neighborCov /= height
+    let colored = 0
+    for (let r = 0; r < height; r++) {
+      for (let c = 0; c < width; c++) {
+        if ((atStart && c === 0) || (!atStart && c === width - 1)) continue
+        if (!isEmptyFill(cells[r * width + c], paper)) colored++
+      }
+    }
+    const numberStrip =
+      paperish >= Math.ceil(height * 0.75) &&
+      meanCov < 0.56 &&
+      meanCov < neighborCov * 0.72 &&
+      colored >= Math.max(3, Math.ceil(height * (width - 1) * 0.25))
+    if (!numberStrip) {
+      if (framed >= Math.ceil(height * 0.55)) return false
+      if (hits < Math.max(2, Math.ceil(height * 0.4))) return false
+    }
     const next: Rgb[] = []
     for (let r = 0; r < height; r++) {
       for (let c = 0; c < width; c++) {
@@ -633,11 +698,42 @@ function dropNumberGutters(
   const dropRow = (atStart: boolean) => {
     if (height < 4) return false
     let hits = 0
+    let framed = 0
     const r = atStart ? 0 : height - 1
     for (let c = 0; c < width; c++) {
-      if (looksLikeNumberCell(data, imgW, imgH, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1], paper)) hits++
+      const coverage = frameCoverage(hor, ver, imgW, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1])
+      if (coverage >= 0.1) framed++
+      if (looksLikeNumberCell(data, imgW, imgH, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1], paper, coverage)) hits++
     }
-    if (hits < Math.max(2, Math.ceil(width * 0.4))) return false
+    let cov = 0
+    let paperish = 0
+    for (let c = 0; c < width; c++) {
+      cov += frameCoverage(hor, ver, imgW, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1])
+      if (isEmptyFill(cells[r * width + c], paper)) paperish++
+    }
+    const meanCov = cov / width
+    let neighborCov = 0
+    const neighbor = atStart ? 1 : height - 2
+    for (let c = 0; c < width; c++) {
+      neighborCov += frameCoverage(hor, ver, imgW, box, linesX[c], linesX[c + 1], linesY[neighbor], linesY[neighbor + 1])
+    }
+    neighborCov /= width
+    let colored = 0
+    for (let rr = 0; rr < height; rr++) {
+      if (rr === r) continue
+      for (let c = 0; c < width; c++) {
+        if (!isEmptyFill(cells[rr * width + c], paper)) colored++
+      }
+    }
+    const numberStrip =
+      paperish >= Math.ceil(width * 0.75) &&
+      meanCov < 0.5 &&
+      meanCov < neighborCov * 0.72 &&
+      colored >= Math.max(3, Math.ceil((height - 1) * width * 0.25))
+    if (!numberStrip) {
+      if (framed >= Math.ceil(width * 0.55)) return false
+      if (hits < Math.max(2, Math.ceil(width * 0.4))) return false
+    }
     const next: Rgb[] = []
     for (let rr = 0; rr < height; rr++) {
       if (atStart && rr === 0) continue
@@ -650,10 +746,18 @@ function dropNumberGutters(
     return true
   }
 
-  dropCol(false)
-  dropCol(true)
-  dropRow(false)
-  dropRow(true)
+  for (let i = 0; i < 3 && dropCol(false); i++) {
+    /* drop repeated number columns on the right */
+  }
+  for (let i = 0; i < 3 && dropCol(true); i++) {
+    /* drop repeated number columns on the left */
+  }
+  for (let i = 0; i < 3 && dropRow(false); i++) {
+    /* drop repeated number rows at the bottom */
+  }
+  for (let i = 0; i < 3 && dropRow(true); i++) {
+    /* drop repeated number rows at the top */
+  }
   return { vx: linesX, hy: linesY, samples: cells, cols: width, rows: height }
 }
 
@@ -667,6 +771,7 @@ function looksLikeNumberCell(
   yA: number,
   yB: number,
   paper: Rgb,
+  coverage: number,
 ): boolean {
   const sample = sampleCell(data, imgW, box, xA, xB, yA, yB)
   if (!isEmptyFill(sample, paper) && luminance(sample) < 170) return false
@@ -675,8 +780,8 @@ function looksLikeNumberCell(
   const y1 = Math.max(0, Math.round(box.y + yA + 1))
   const y2 = Math.min(imgH - 1, Math.round(box.y + yB - 1))
   const read = readNumberInRect(data, imgW, imgH, x1, y1, x2, y2, numberGlyphs())
-  if (read && read.score >= 0.44) return true
-  return paperInkLooksLikeDigit(data, imgW, x1, y1, x2, y2, paper)
+  if (read && read.score >= 0.48 && /^\d{1,2}$/.test(read.text)) return true
+  return coverage < 0.1 && paperInkLooksLikeDigit(data, imgW, x1, y1, x2, y2, paper)
 }
 
 function paperInkLooksLikeDigit(
@@ -743,7 +848,7 @@ function trimNarrowEdges(
     const sorted = [...widths].sort((a, b) => a - b)
     const med = sorted[Math.floor(sorted.length / 2)] || 1
     const edgeWidth = atStart ? widths[0] : widths[widths.length - 1]
-    if (edgeWidth >= med * 0.72) return
+    if (edgeWidth >= med * 0.58) return
     const next: Rgb[] = []
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < width; c++) {
@@ -759,6 +864,57 @@ function trimNarrowEdges(
   drop(false)
   drop(true)
   return { cols: width, rows, samples: cells, lines }
+}
+
+function alignedLines(sig: Float32Array, period: number, length: number): number[] {
+  let lines = linePositions(sig, period)
+  const cols = Math.max(1, lines.length - 1)
+  const expected = Math.max(1, Math.round(length / Math.max(period, 1)))
+  if (period * 2 <= 36 && cols >= expected * 1.45) {
+    const wider = linePositions(sig, period * 2)
+    if (wider.length >= 4 && wider.length < lines.length) lines = wider
+  }
+  return snapLattice(lines, sig, period)
+}
+
+function snapLattice(lines: number[], sig: Float32Array, period: number): number[] {
+  if (lines.length < 4 || period < 4) return lines
+  const gaps = lines.slice(1).map((v, i) => v - lines[i])
+  const sorted = [...gaps].sort((a, b) => a - b)
+  const med = sorted[Math.floor(sorted.length / 2)] || period
+  const irregular = gaps.some((gap) => gap > med * 1.28 || gap < med * 0.74)
+  if (!irregular) return lines
+  const start = lines[0]
+  const end = lines[lines.length - 1]
+  const count = Math.max(2, Math.round((end - start) / Math.max(med, period * 0.85)))
+  if (count < 2 || count > 120) return lines
+  const step = (end - start) / count
+  if (step < 5) return lines
+  const snapped: number[] = []
+  const radius = 1
+  for (let i = 0; i <= count; i++) {
+    const guess = Math.round(start + step * i)
+    let best = guess
+    let bestScore = -1
+    for (let d = -radius; d <= radius; d++) {
+      const x = guess + d
+      if (x < 0 || x >= sig.length) continue
+      const score = sig[x] - Math.abs(d) * 0.15
+      if (score > bestScore) {
+        bestScore = score
+        best = x
+      }
+    }
+    if (!snapped.length || best - snapped[snapped.length - 1] >= Math.max(4, step * 0.55)) snapped.push(best)
+  }
+  if (snapped.length !== lines.length) return lines
+  const nextGaps = snapped.slice(1).map((v, i) => v - snapped[i])
+  const nextSorted = [...nextGaps].sort((a, b) => a - b)
+  const nextMed = nextSorted[Math.floor(nextSorted.length / 2)] || 1
+  const spread = (values: number[], mid: number) =>
+    values.reduce((sum, gap) => sum + Math.abs(gap - mid), 0) / values.length
+  if (spread(nextGaps, nextMed) >= spread(gaps, med)) return lines
+  return snapped
 }
 
 function linePositions(sig: Float32Array, period: number): number[] {
@@ -896,7 +1052,8 @@ function annotateGrid(
       const i = r * cols + c
       const sample = samples[i] ?? paper
       const coverage = frameCoverage(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
-      outside[i] = empty[i] && coverage < 0.035
+      if (coverage >= 0.08) empty[i] = false
+      outside[i] = coverage < 0.035 && (empty[i] || isEmptyFill(sample, paper))
       if (outside[i]) empty[i] = true
       if (!outside[i]) {
         marks[i] = detectMark(data, imgW, imgH, box, vx[c], vx[c + 1], hy[r], hy[r + 1], sample)
@@ -1127,7 +1284,7 @@ function readColLabels(
   })
   const picked = below.score >= above.score ? below : above
   const repaired = repairSequence(picked.labels, cols)
-  if (repaired) return repaired
+  if (repaired && Math.max(...repaired.map((label) => Number(label))) <= cols + 1) return repaired
   return fallbackCols(cols)
 }
 
