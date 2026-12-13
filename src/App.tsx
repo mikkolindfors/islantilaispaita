@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fileToImageData, detectCharts } from './lib/detect'
 import { hexToRgb, luminance, paletteFromCells, unifyPalette } from './lib/color'
+import { drawGrid, gridMetrics, labelsOrFallback } from './lib/gridDraw'
 import { insertCol, insertRow, mergeColors, paintCell, removeCol, removeRow, type Paint, type Side } from './lib/gridEdit'
+import { downloadSweaterPdf } from './lib/pdf'
 import { loadStore, saveStore, touch, uid } from './lib/storage'
 import type { Grid, Sweater } from './types'
 
@@ -25,6 +27,7 @@ export default function App() {
   const [mergeKeep, setMergeKeep] = useState<string | null>(null)
   const [paintOn, setPaintOn] = useState(false)
   const [paint, setPaint] = useState<Paint | null>(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
 
@@ -232,6 +235,19 @@ export default function App() {
         sweater.id === current.id ? touch({ ...sweater, grids: sweater.grids.filter((g) => g.id !== gridId) }) : sweater,
       ),
     )
+  }
+
+  async function downloadPdf() {
+    if (!current?.grids.length || pdfBusy) return
+    setPdfBusy(true)
+    setMessage('Luodaan PDF:ää…')
+    try {
+      await downloadSweaterPdf(current)
+      setMessage(`PDF ladattu: ${current.grids.length} ruudukkoa, yksi ruudukko per sivu.`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'PDF:n luonti epäonnistui.')
+    }
+    setPdfBusy(false)
   }
 
   return (
@@ -457,7 +473,15 @@ export default function App() {
           </section>
 
           <section className="grids">
-            <h2>Ruudukot</h2>
+            <div className="grids-head">
+              <div>
+                <h2>Ruudukot</h2>
+                <p className="hint">PDF:ssä jokainen ruudukko on omalla sivullaan, tulostusmarginaaleilla.</p>
+              </div>
+              <button type="button" disabled={!current.grids.length || pdfBusy || busy} onClick={() => void downloadPdf()}>
+                {pdfBusy ? 'Luodaan PDF:ää…' : 'Lataa PDF'}
+              </button>
+            </div>
             {current.grids.length === 0 ? (
               <p className="empty card">Ei vielä ruudukoita. Lataa kaaviokuva.</p>
             ) : (
@@ -616,53 +640,12 @@ function GridView({
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
-    const { rowLabels, colLabels, cell, padL, padB, padT, padR } = gridMetrics(grid)
+    const { cell, padL, padB, padT, padR } = gridMetrics(grid)
     canvas.width = padL + grid.cols * cell + padR
     canvas.height = padT + grid.rows * cell + padB
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.fillStyle = '#f7fbfc'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.font = '600 11px "Nunito Sans", sans-serif'
-    ctx.textAlign = 'right'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#3d5560'
-    for (let r = 0; r < grid.rows; r++) {
-      ctx.fillText(rowLabels[r] ?? '', padL - 6, padT + r * cell + cell / 2)
-    }
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    for (let c = 0; c < grid.cols; c++) {
-      ctx.fillText(colLabels[c] ?? '', padL + c * cell + cell / 2, padT + grid.rows * cell + 5)
-    }
-    for (let r = 0; r < grid.rows; r++) {
-      for (let c = 0; c < grid.cols; c++) {
-        const i = r * grid.cols + c
-        if (grid.outside?.[i]) continue
-        const x = padL + c * cell
-        const y = padT + r * cell
-        const empty = Boolean(grid.empty?.[i])
-        if (!empty) {
-          ctx.fillStyle = grid.cells[i] ?? '#ddd'
-          ctx.fillRect(x, y, cell, cell)
-        }
-        ctx.strokeStyle = empty ? 'rgba(40, 58, 66, 0.55)' : 'rgba(40, 58, 66, 0.35)'
-        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
-        const mark = grid.marks?.[i]
-        if (mark) {
-          const fill = empty ? '#1c3038' : grid.cells[i] ?? '#ddd'
-          const ink = contrastInk(fill)
-          ctx.font = `700 ${Math.max(10, Math.round(cell * (mark.length > 1 ? 0.5 : 0.64)))}px "Nunito Sans", sans-serif`
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
-          ctx.lineWidth = 3
-          ctx.strokeStyle = ink === '#f7fbfc' ? 'rgba(20, 32, 38, 0.85)' : 'rgba(247, 251, 252, 0.9)'
-          ctx.strokeText(mark, x + cell / 2, y + cell / 2 + 0.5)
-          ctx.fillStyle = ink
-          ctx.fillText(mark, x + cell / 2, y + cell / 2 + 0.5)
-        }
-      }
-    }
+    drawGrid(ctx, grid)
     const parent = canvas.parentElement
     const maxW = parent?.clientWidth || canvas.width
     const maxH = Math.max(160, window.innerHeight - 220)
@@ -723,23 +706,3 @@ function GridView({
   )
 }
 
-function gridMetrics(grid: Grid) {
-  const rowLabels = labelsOrFallback(grid.rowLabels, grid.rows)
-  const colLabels = labelsOrFallback(grid.colLabels, grid.cols)
-  const cell = grid.cols > 24 ? 14 : grid.cols > 14 ? 18 : 22
-  const padL = Math.max(28, 10 + Math.max(1, ...rowLabels.map((s) => s.length)) * 9)
-  const padB = 22
-  const padT = 6
-  const padR = 6
-  return { rowLabels, colLabels, cell, padL, padB, padT, padR }
-}
-
-function labelsOrFallback(labels: string[] | undefined, count: number): string[] {
-  if (labels && labels.length === count && labels.some(Boolean)) return labels
-  return Array.from({ length: count }, (_, i) => String(count - i))
-}
-
-function contrastInk(hex: string): string {
-  const rgb = hexToRgb(hex)
-  return luminance(rgb) < 150 ? '#f7fbfc' : '#1c3038'
-}
