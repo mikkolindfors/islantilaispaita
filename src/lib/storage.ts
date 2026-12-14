@@ -36,6 +36,9 @@ export function normalizeSweater(sweater: Sweater): Sweater {
     placements: normalizePlacements(sweater.placements),
     placementGrids: normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements),
     stitchesAround: normalizeStitchesAround(sweater.stitchesAround),
+    stitchesSleeve: normalizeStitchesSleeve(sweater.stitchesSleeve),
+    stitchesCollar: normalizeStitchesCollar(sweater.stitchesCollar),
+    previewCollapsed: Boolean(sweater.previewCollapsed),
     ...(mainColor ? { mainColor } : { mainColor: undefined }),
     extraColors,
     grids,
@@ -117,6 +120,8 @@ export function normalizeMainColor(value: unknown): string | undefined {
 }
 
 export const DEFAULT_STITCHES_AROUND = 240
+export const DEFAULT_STITCHES_SLEEVE = 48
+export const DEFAULT_STITCHES_COLLAR = 96
 
 /** Keep known wrap locations. Older saves without the field start with the yoke. */
 export function normalizePlacements(value: unknown): SweaterPlacement[] {
@@ -130,11 +135,25 @@ export function normalizePlacements(value: unknown): SweaterPlacement[] {
   return next
 }
 
-/** Body circumference in stitches. Invalid or missing values use 240. */
-export function normalizeStitchesAround(value: unknown): number {
+function normalizeStitchCount(value: unknown, fallback: number, min: number, max: number): number {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
-  if (!Number.isFinite(n)) return DEFAULT_STITCHES_AROUND
-  return Math.max(20, Math.min(800, Math.round(n)))
+  if (!Number.isFinite(n)) return fallback
+  return Math.max(min, Math.min(max, Math.round(n)))
+}
+
+/** Body circumference in stitches for helma, maha, and rinta. Invalid or missing values use 240. */
+export function normalizeStitchesAround(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_AROUND, 20, 800)
+}
+
+/** Sleeve cuff circumference. Invalid or missing values use 48. */
+export function normalizeStitchesSleeve(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_SLEEVE, 16, 200)
+}
+
+/** Collar / yoke circumference. Invalid or missing values use 96. */
+export function normalizeStitchesCollar(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_COLLAR, 20, 400)
 }
 
 /**

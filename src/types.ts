@@ -36,10 +36,16 @@ export type Sweater = {
   placementGrids?: Partial<Record<SweaterPlacement, string>>
   /** Base yarn color for plain sweater areas. Omitted until the user picks one. */
   mainColor?: string
-  /** Stitch count around the sweater body. Default 240 when omitted. */
+  /** Stitch count around the body: helma, maha, and rinta. Default 240 when omitted. */
   stitchesAround?: number
+  /** Stitch count around the sleeve cuff. Default 48 when omitted. */
+  stitchesSleeve?: number
+  /** Stitch count around the collar / yoke. Default 96 when omitted. */
+  stitchesCollar?: number
   /** Extra palette colors added by the user before they are painted into a grid. */
   extraColors?: string[]
+  /** When true, the sweater preview is shown compact. */
+  previewCollapsed?: boolean
 }
 
 export type StoreData = {

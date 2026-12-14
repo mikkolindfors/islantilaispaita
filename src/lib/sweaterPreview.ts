@@ -4,6 +4,8 @@ import {
   normalizeMainColor,
   normalizePlacementGrids,
   normalizeStitchesAround,
+  normalizeStitchesCollar,
+  normalizeStitchesSleeve,
 } from './storage'
 import type { Grid, Sweater, SweaterPlacement } from '../types'
 
@@ -269,8 +271,12 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const placementGrids = normalizePlacementGrids(sweater.placementGrids, sweater.grids, sweater.placements)
   const placements = assignedPlacements(placementGrids)
   const stitchesAround = normalizeStitchesAround(sweater.stitchesAround)
+  const stitchesSleeve = normalizeStitchesSleeve(sweater.stitchesSleeve)
+  const stitchesCollar = normalizeStitchesCollar(sweater.stitchesCollar)
   const body = bodyBand(0, 1)
-  const cell = stitchSize(stitchesAround, body.w)
+  const bodyCell = stitchSize(stitchesAround, body.w)
+  const collarCell = stitchSize(stitchesCollar, body.w)
+  const sleeveCell = stitchSize(stitchesSleeve, cuffBoxes(1)[0]?.w ?? 86)
 
   ctx.fillStyle = '#eef3f4'
   ctx.fillRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT)
@@ -287,6 +293,7 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   for (const placement of placements) {
     const grid = sweater.grids.find((item) => item.id === placementGrids[placement])
     if (!grid) continue
+    const cell = placement === 'kaulus' ? collarCell : placement === 'hihan suu' ? sleeveCell : bodyCell
     drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell)
   }
   ctx.restore()
@@ -315,7 +322,11 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
     : 'Ei valittuja kuvion paikkoja'
   ctx.fillText(placeText, PREVIEW_WIDTH / 2, 70)
   ctx.font = '600 12px "Nunito Sans", sans-serif'
-  ctx.fillText(`${stitchesAround} ruutua paidan ympäri`, PREVIEW_WIDTH / 2, 90)
+  ctx.fillText(
+    `${stitchesAround} ruutua paidan ympäri · ${stitchesSleeve} hihan suussa · ${stitchesCollar} kauluksessa`,
+    PREVIEW_WIDTH / 2,
+    90,
+  )
 }
 
 export function renderSweaterPreviewCanvas(sweater: Sweater): HTMLCanvasElement {
