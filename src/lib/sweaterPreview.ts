@@ -1,5 +1,10 @@
 import { hexToRgb, luminance, paletteFromCells, rgbToHex } from './color'
-import { normalizePlacements } from './storage'
+import {
+  assignedPlacements,
+  normalizeMainColor,
+  normalizePlacementGrids,
+  normalizeStitchesAround,
+} from './storage'
 import type { Grid, Sweater, SweaterPlacement } from '../types'
 
 export const PREVIEW_WIDTH = 720
@@ -15,12 +20,13 @@ type Motif = {
 type BandBox = { x: number; y: number; w: number; h: number }
 
 const BODY = { left: 228, right: 492, top: 168, bottom: 828 }
+/** Long sleeves hang beside the body down toward the hem. */
 const LEFT_SLEEVE = [
-  { x: 248, y: 172 },
-  { x: 112, y: 258 },
-  { x: 86, y: 438 },
-  { x: 168, y: 456 },
-  { x: 236, y: 276 },
+  { x: 236, y: 176 },
+  { x: 124, y: 206 },
+  { x: 70, y: 742 },
+  { x: 146, y: 768 },
+  { x: 214, y: 286 },
 ]
 const RIGHT_SLEEVE = LEFT_SLEEVE.map((p) => ({ x: PREVIEW_WIDTH - p.x, y: p.y }))
 
@@ -28,9 +34,18 @@ function filledCells(grid: Grid): string[] {
   return grid.cells.filter((_, i) => !grid.empty?.[i] && !grid.outside?.[i])
 }
 
-export function yarnFromSweater(sweater: Sweater): string {
+/** Lightest chart yarn, or a warm neutral when the sweater has no filled stitches. */
+export function defaultMainColor(sweater: Sweater): string {
   const palette = paletteFromCells(sweater.grids.flatMap(filledCells))
-  return palette[0]?.hex ?? FALLBACK_YARN
+  if (!palette.length) return FALLBACK_YARN
+  return palette.reduce((lightest, entry) =>
+    luminance(hexToRgb(entry.hex)) > luminance(hexToRgb(lightest.hex)) ? entry : lightest,
+  ).hex
+}
+
+/** Stored pääväri, or the default used for older sweaters and unset saves. */
+export function yarnFromSweater(sweater: Sweater): string {
+  return normalizeMainColor(sweater.mainColor) ?? defaultMainColor(sweater)
 }
 
 function shade(hex: string, amount: number): string {
@@ -44,18 +59,17 @@ function shade(hex: string, amount: number): string {
   })
 }
 
-function motifFromSweater(sweater: Sweater, yarn: string): Motif {
+/** Chart rows stay in the same order as the on-screen knitting chart: top of chart at the top of the band. */
+function motifFromGrid(grid: Grid, yarn: string): Motif {
   const rows: string[][] = []
-  for (const grid of sweater.grids) {
-    for (let r = 0; r < grid.rows; r++) {
-      const row: string[] = []
-      for (let c = 0; c < grid.cols; c++) {
-        const i = r * grid.cols + c
-        if (grid.outside?.[i] || grid.empty?.[i]) row.push(yarn)
-        else row.push((grid.cells[i] ?? yarn).toLowerCase())
-      }
-      if (row.length) rows.push(row)
+  for (let r = 0; r < grid.rows; r++) {
+    const row: string[] = []
+    for (let c = 0; c < grid.cols; c++) {
+      const i = r * grid.cols + c
+      if (grid.outside?.[i] || grid.empty?.[i]) row.push(yarn)
+      else row.push((grid.cells[i] ?? yarn).toLowerCase())
     }
+    if (row.length) rows.push(row)
   }
   if (!rows.length) rows.push([yarn])
   return { rows, yarn }
@@ -104,11 +118,44 @@ function fillGarment(ctx: CanvasRenderingContext2D, yarn: string, ink: string) {
   ctx.stroke()
 }
 
-function drawTiledBand(ctx: CanvasRenderingContext2D, motif: Motif, box: BandBox) {
+function bodyBand(y: number, h: number): BandBox {
+  return { x: BODY.left - 6, y, w: BODY.right - BODY.left + 12, h }
+}
+
+function cuffBoxes(h: number): BandBox[] {
+  return [
+    { x: 68, y: 742 - h, w: 86, h },
+    { x: PREVIEW_WIDTH - 154, y: 742 - h, w: 86, h },
+  ]
+}
+
+function yokeBoxes(h: number): BandBox[] {
+  return [
+    bodyBand(BODY.top + 28, h),
+    { x: 132, y: 248, w: 86, h: Math.min(h, 56) },
+    { x: PREVIEW_WIDTH - 218, y: 248, w: 86, h: Math.min(h, 56) },
+  ]
+}
+
+/**
+ * Front of the sweater shows half the body circumference.
+ * Chart width versus that stitch count sets cell size, repeats, and band height.
+ */
+function stitchSize(stitchesAround: number, bodyWidth: number): number {
+  const frontStitches = Math.max(1, stitchesAround / 2)
+  return bodyWidth / frontStitches
+}
+
+function bandHeightFor(motif: Motif, cell: number, cap: number): number {
+  return Math.min(cap, Math.max(cell, motif.rows.length * cell))
+}
+
+function drawTiledBand(ctx: CanvasRenderingContext2D, motif: Motif, box: BandBox, cell: number) {
   const rowCount = motif.rows.length
   const colCount = Math.max(1, ...motif.rows.map((row) => row.length))
-  const cell = Math.max(2.2, box.h / Math.max(1, rowCount))
   const tileW = colCount * cell
+  const drawnH = rowCount * cell
+  const startY = box.y + Math.max(0, (box.h - drawnH) / 2)
   const startX = box.x - ((tileW - (box.w % tileW || tileW)) / 2)
   ctx.save()
   ctx.beginPath()
@@ -120,34 +167,11 @@ function drawTiledBand(ctx: CanvasRenderingContext2D, motif: Motif, box: BandBox
       const row = motif.rows[r]
       for (let c = 0; c < row.length; c++) {
         ctx.fillStyle = row[c] ?? motif.yarn
-        ctx.fillRect(x + c * cell, box.y + r * cell, cell + 0.4, cell + 0.4)
+        ctx.fillRect(x + c * cell, startY + r * cell, cell + 0.35, cell + 0.35)
       }
     }
   }
   ctx.restore()
-}
-
-function bandHeight(rows: number, cap: number): number {
-  return Math.min(cap, Math.max(34, rows * 3.4))
-}
-
-function bodyBand(y: number, h: number): BandBox {
-  return { x: BODY.left - 6, y, w: BODY.right - BODY.left + 12, h }
-}
-
-function cuffBoxes(): BandBox[] {
-  return [
-    { x: 84, y: 392, w: 92, h: 62 },
-    { x: PREVIEW_WIDTH - 176, y: 392, w: 92, h: 62 },
-  ]
-}
-
-function yokeBoxes(h: number): BandBox[] {
-  return [
-    bodyBand(BODY.top + 28, h),
-    { x: 168, y: 248, w: 78, h: Math.min(h, 48) },
-    { x: PREVIEW_WIDTH - 246, y: 248, w: 78, h: Math.min(h, 48) },
-  ]
 }
 
 function clipGarment(ctx: CanvasRenderingContext2D) {
@@ -174,29 +198,38 @@ function clipGarment(ctx: CanvasRenderingContext2D) {
   ctx.clip(garment)
 }
 
+function maxBandHeight(placement: SweaterPlacement): number {
+  if (placement === 'hihan suu') return 54
+  if (placement === 'helma') return 72
+  if (placement === 'kaulus') return 150
+  return 110
+}
+
 function drawPlacement(
   ctx: CanvasRenderingContext2D,
   placement: SweaterPlacement,
   motif: Motif,
+  cell: number,
 ) {
-  const h = bandHeight(motif.rows.length, placement === 'hihan suu' ? 62 : placement === 'helma' ? 58 : 78)
+  const h = bandHeightFor(motif, cell, maxBandHeight(placement))
+  const drawCell = h / Math.max(1, motif.rows.length)
   if (placement === 'kaulus') {
-    for (const box of yokeBoxes(h)) drawTiledBand(ctx, motif, box)
+    for (const box of yokeBoxes(h)) drawTiledBand(ctx, motif, box, Math.min(cell, drawCell))
     return
   }
   if (placement === 'rinta') {
-    drawTiledBand(ctx, motif, bodyBand(318, h))
+    drawTiledBand(ctx, motif, bodyBand(318, h), Math.min(cell, drawCell))
     return
   }
   if (placement === 'maha') {
-    drawTiledBand(ctx, motif, bodyBand(478, h))
+    drawTiledBand(ctx, motif, bodyBand(478, h), Math.min(cell, drawCell))
     return
   }
   if (placement === 'helma') {
-    drawTiledBand(ctx, motif, bodyBand(BODY.bottom - h, h))
+    drawTiledBand(ctx, motif, bodyBand(BODY.bottom - h, h), Math.min(cell, drawCell))
     return
   }
-  for (const box of cuffBoxes()) drawTiledBand(ctx, motif, { ...box, h })
+  for (const box of cuffBoxes(h)) drawTiledBand(ctx, motif, box, Math.min(cell, drawCell))
 }
 
 function outlineGarment(ctx: CanvasRenderingContext2D, ink: string) {
@@ -223,7 +256,7 @@ const PLACEMENT_LABEL: Record<SweaterPlacement, string> = {
   'hihan suu': 'Hihan suu',
 }
 
-/** Flat sweater illustration with repeating chart bands at the chosen wrap locations. */
+/** Flat sweater illustration. Each body position uses its assigned chart. */
 export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater): void {
   canvas.width = PREVIEW_WIDTH
   canvas.height = PREVIEW_HEIGHT
@@ -233,8 +266,11 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const yarn = yarnFromSweater(sweater)
   const rgb = hexToRgb(yarn)
   const ink = luminance(rgb) < 140 ? shade(yarn, -0.28) : shade(yarn, -0.42)
-  const motif = motifFromSweater(sweater, yarn)
-  const placements = normalizePlacements(sweater.placements)
+  const placementGrids = normalizePlacementGrids(sweater.placementGrids, sweater.grids, sweater.placements)
+  const placements = assignedPlacements(placementGrids)
+  const stitchesAround = normalizeStitchesAround(sweater.stitchesAround)
+  const body = bodyBand(0, 1)
+  const cell = stitchSize(stitchesAround, body.w)
 
   ctx.fillStyle = '#eef3f4'
   ctx.fillRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT)
@@ -248,7 +284,11 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
 
   ctx.save()
   clipGarment(ctx)
-  for (const placement of placements) drawPlacement(ctx, placement, motif)
+  for (const placement of placements) {
+    const grid = sweater.grids.find((item) => item.id === placementGrids[placement])
+    if (!grid) continue
+    drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell)
+  }
   ctx.restore()
 
   ctx.save()
@@ -266,9 +306,16 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   ctx.fillText(sweater.name, PREVIEW_WIDTH / 2, 46)
   ctx.font = '600 14px "Nunito Sans", sans-serif'
   const placeText = placements.length
-    ? placements.map((item) => PLACEMENT_LABEL[item]).join(' · ')
+    ? placements
+        .map((item) => {
+          const grid = sweater.grids.find((entry) => entry.id === placementGrids[item])
+          return grid ? `${PLACEMENT_LABEL[item]}: ${grid.label}` : PLACEMENT_LABEL[item]
+        })
+        .join(' · ')
     : 'Ei valittuja kuvion paikkoja'
   ctx.fillText(placeText, PREVIEW_WIDTH / 2, 70)
+  ctx.font = '600 12px "Nunito Sans", sans-serif'
+  ctx.fillText(`${stitchesAround} ruutua paidan ympäri`, PREVIEW_WIDTH / 2, 90)
 }
 
 export function renderSweaterPreviewCanvas(sweater: Sweater): HTMLCanvasElement {
