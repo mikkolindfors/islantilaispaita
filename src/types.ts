@@ -36,8 +36,14 @@ export type Sweater = {
   placementGrids?: Partial<Record<SweaterPlacement, string>>
   /** Base yarn color for plain sweater areas. Omitted until the user picks one. */
   mainColor?: string
-  /** Stitch count around the body: helma, maha, and rinta. Default 240 when omitted. */
+  /** Legacy shared body circumference. Used as fallback when a placement count is missing. */
   stitchesAround?: number
+  /** Stitch count around the chest (rinta). Default 240 when omitted. */
+  stitchesChest?: number
+  /** Stitch count around the belly (maha). Default 240 when omitted. */
+  stitchesBelly?: number
+  /** Stitch count around the hem (helma). Default 240 when omitted. */
+  stitchesHem?: number
   /** Stitch count around the sleeve cuff. Default 48 when omitted. */
   stitchesSleeve?: number
   /** Stitch count around the collar / yoke. Default 96 when omitted. */

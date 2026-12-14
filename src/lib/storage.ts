@@ -35,7 +35,9 @@ export function normalizeSweater(sweater: Sweater): Sweater {
     updatedAt: Number.isFinite(sweater.updatedAt) ? sweater.updatedAt : Date.now(),
     placements: normalizePlacements(sweater.placements),
     placementGrids: normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements),
-    stitchesAround: normalizeStitchesAround(sweater.stitchesAround),
+    stitchesChest: normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround),
+    stitchesBelly: normalizeStitchesBelly(sweater.stitchesBelly ?? sweater.stitchesAround),
+    stitchesHem: normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround),
     stitchesSleeve: normalizeStitchesSleeve(sweater.stitchesSleeve),
     stitchesCollar: normalizeStitchesCollar(sweater.stitchesCollar),
     previewCollapsed: Boolean(sweater.previewCollapsed),
@@ -120,6 +122,9 @@ export function normalizeMainColor(value: unknown): string | undefined {
 }
 
 export const DEFAULT_STITCHES_AROUND = 240
+export const DEFAULT_STITCHES_CHEST = 240
+export const DEFAULT_STITCHES_BELLY = 240
+export const DEFAULT_STITCHES_HEM = 240
 export const DEFAULT_STITCHES_SLEEVE = 48
 export const DEFAULT_STITCHES_COLLAR = 96
 
@@ -141,9 +146,24 @@ function normalizeStitchCount(value: unknown, fallback: number, min: number, max
   return Math.max(min, Math.min(max, Math.round(n)))
 }
 
-/** Body circumference in stitches for helma, maha, and rinta. Invalid or missing values use 240. */
+/** Legacy shared body circumference. Invalid or missing values use 240. */
 export function normalizeStitchesAround(value: unknown): number {
   return normalizeStitchCount(value, DEFAULT_STITCHES_AROUND, 20, 800)
+}
+
+/** Chest (rinta) circumference. Invalid or missing values use 240. */
+export function normalizeStitchesChest(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_CHEST, 20, 800)
+}
+
+/** Belly (maha) circumference. Invalid or missing values use 240. */
+export function normalizeStitchesBelly(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_BELLY, 20, 800)
+}
+
+/** Hem (helma) circumference. Invalid or missing values use 240. */
+export function normalizeStitchesHem(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_HEM, 20, 800)
 }
 
 /** Sleeve cuff circumference. Invalid or missing values use 48. */
