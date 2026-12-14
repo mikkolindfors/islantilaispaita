@@ -7,7 +7,7 @@ const MARK_END = ':ISLANTILAISPAITA-V1'
 
 type PdfPayload = {
   format: typeof FORMAT
-  version: 1
+  version: 1 | 2
   sweater: Sweater
 }
 
@@ -22,7 +22,7 @@ export class PdfImportError extends Error {
 export function encodeSweaterPayload(sweater: Sweater): string {
   const payload: PdfPayload = {
     format: FORMAT,
-    version: 1,
+    version: 2,
     sweater: {
       id: sweater.id,
       name: sweater.name,
@@ -33,7 +33,10 @@ export function encodeSweaterPayload(sweater: Sweater): string {
       placementGrids: sweater.placementGrids,
       mainColor: sweater.mainColor,
       stitchesAround: sweater.stitchesAround,
+      stitchesSleeve: sweater.stitchesSleeve,
+      stitchesCollar: sweater.stitchesCollar,
       extraColors: sweater.extraColors,
+      previewCollapsed: sweater.previewCollapsed,
     },
   }
   return bytesToBase64(new TextEncoder().encode(JSON.stringify(payload)))

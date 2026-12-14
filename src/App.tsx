@@ -19,11 +19,15 @@ import { downloadSweaterPdf } from './lib/pdf'
 import { PdfImportError, sweaterFromPdfBytes } from './lib/pdfPayload'
 import {
   DEFAULT_STITCHES_AROUND,
+  DEFAULT_STITCHES_COLLAR,
+  DEFAULT_STITCHES_SLEEVE,
   assignedPlacements,
   loadStore,
   normalizeMainColor,
   normalizePlacementGrids,
   normalizeStitchesAround,
+  normalizeStitchesCollar,
+  normalizeStitchesSleeve,
   saveStore,
   touch,
   uid,
@@ -101,6 +105,8 @@ export default function App() {
       grids: [],
       placementGrids: {},
       stitchesAround: DEFAULT_STITCHES_AROUND,
+      stitchesSleeve: DEFAULT_STITCHES_SLEEVE,
+      stitchesCollar: DEFAULT_STITCHES_COLLAR,
     }
     persist([sweater, ...sweaters])
     setName('')
@@ -364,12 +370,42 @@ export default function App() {
     )
   }
 
-  function setStitchesAround(value: string) {
+  function setStitchField(field: 'stitchesAround' | 'stitchesSleeve' | 'stitchesCollar', value: string) {
     if (!current) return
     const sweaterId = current.id
-    const stitchesAround = normalizeStitchesAround(value)
+    const next =
+      field === 'stitchesSleeve'
+        ? normalizeStitchesSleeve(value)
+        : field === 'stitchesCollar'
+          ? normalizeStitchesCollar(value)
+          : normalizeStitchesAround(value)
     persist((prev) =>
-      prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, stitchesAround }) : sweater)),
+      prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, [field]: next }) : sweater)),
+    )
+  }
+
+  function renameGrid(gridId: string, label: string) {
+    if (!current) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) =>
+        sweater.id === sweaterId
+          ? touch({
+              ...sweater,
+              grids: sweater.grids.map((grid) => (grid.id === gridId ? { ...grid, label } : grid)),
+            })
+          : sweater,
+      ),
+    )
+  }
+
+  function togglePreviewCollapsed() {
+    if (!current) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) =>
+        sweater.id === sweaterId ? touch({ ...sweater, previewCollapsed: !sweater.previewCollapsed }) : sweater,
+      ),
     )
   }
 
@@ -615,7 +651,7 @@ export default function App() {
             <div className="main-color">
               <h3>Pääväri</h3>
               <p className="hint">
-                Kuviottomat paidan osat ja kuvion tyhjät ruudut täytetään päävärillä.
+                Kuviottomat paidan osat ja kuvion tyhjät ruudut täytetään päävärillä. Valitse väri paletista tai päävärin värivalitsimella.
                 {mainColorStored
                   ? ''
                   : palette.length
@@ -643,7 +679,7 @@ export default function App() {
                   </div>
                 ) : null}
                 <label className="main-picker">
-                  Vapaa väri
+                  Pääväri
                   <input
                     type="color"
                     value={mainColor}
@@ -673,17 +709,42 @@ export default function App() {
                 )}
               </div>
             </div>
-            <label className="stitches-around">
-              Ruutujen määrä paidan ympäri
-              <input
-                type="number"
-                min={20}
-                max={800}
-                step={1}
-                value={normalizeStitchesAround(current.stitchesAround)}
-                onChange={(e) => setStitchesAround(e.target.value)}
-              />
-            </label>
+            <div className="stitch-counts">
+              <label className="stitches-around">
+                Ruutujen määrä paidan ympäri
+                <input
+                  type="number"
+                  min={20}
+                  max={800}
+                  step={1}
+                  value={normalizeStitchesAround(current.stitchesAround)}
+                  onChange={(e) => setStitchField('stitchesAround', e.target.value)}
+                />
+              </label>
+              <label className="stitches-around">
+                Ruutujen määrä hihan suussa
+                <input
+                  type="number"
+                  min={16}
+                  max={200}
+                  step={1}
+                  value={normalizeStitchesSleeve(current.stitchesSleeve)}
+                  onChange={(e) => setStitchField('stitchesSleeve', e.target.value)}
+                />
+              </label>
+              <label className="stitches-around">
+                Ruutujen määrä kauluksessa
+                <input
+                  type="number"
+                  min={20}
+                  max={400}
+                  step={1}
+                  value={normalizeStitchesCollar(current.stitchesCollar)}
+                  onChange={(e) => setStitchField('stitchesCollar', e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="hint">Paidan ympärysmitta koskee helmaa, mahaa ja rintaa. Hihan suu ja kaulus käyttävät omia lukujaan.</p>
             {current.grids.length ? (
               <>
                 <div className="tools">
@@ -786,14 +847,26 @@ export default function App() {
             ) : null}
           </section>
 
-          <section className="card preview-card">
-            <h2>Paidan kuva</h2>
-            <p className="hint">
-              Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
-              Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
-              Kuva päivittyy, kun värit, ruudukot, pääväri, ympärysmitta tai paikat muuttuvat.
-              Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
-            </p>
+          <section className={current.previewCollapsed ? 'card preview-card collapsed' : 'card preview-card'}>
+            <div className="preview-head">
+              <div>
+                <h2>Paidan kuva</h2>
+                <p className="hint">
+                  Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
+                  Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
+                  Kuva päivittyy, kun värit, ruudukot, pääväri, ruutumäärät tai paikat muuttuvat.
+                  Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
+                </p>
+              </div>
+              <button
+                className="ghost"
+                type="button"
+                aria-expanded={!current.previewCollapsed}
+                onClick={togglePreviewCollapsed}
+              >
+                {current.previewCollapsed ? 'Laajenna' : 'Pienennä'}
+              </button>
+            </div>
             <div className="placements">
               {SWEATER_PLACEMENTS.map((placement) => {
                 const assigned = normalizePlacementGrids(current.placementGrids, current.grids, current.placements)[placement] ?? ''
@@ -825,10 +898,13 @@ export default function App() {
                 )
               })}
             </div>
+            {current.previewCollapsed ? (
+              <p className="hint collapsed-note">Paidan kuva on pienennetty. Paina Laajenna, niin koko esikatselu näkyy taas.</p>
+            ) : null}
             {current.grids.length === 0 ? (
               <p className="empty">Lataa kaavio tai luo uusi kuvio, niin paidan kuva piirtyy ruudukoiden väreillä.</p>
             ) : (
-              <SweaterPreview sweater={current} />
+              <SweaterPreview sweater={current} collapsed={Boolean(current.previewCollapsed)} />
             )}
           </section>
 
@@ -854,7 +930,18 @@ export default function App() {
                 <article className={grid.collapsed ? 'card grid-card collapsed' : 'card grid-card'} key={grid.id}>
                   <header>
                     <div>
-                      <h3>{grid.label}</h3>
+                      <label className="grid-name">
+                        Kuvion nimi
+                        <input
+                          value={grid.label}
+                          maxLength={60}
+                          onChange={(e) => renameGrid(grid.id, e.target.value)}
+                          onBlur={(e) => {
+                            const next = e.target.value.trim() || 'Kuvio'
+                            if (next !== grid.label) renameGrid(grid.id, next)
+                          }}
+                        />
+                      </label>
                       <p>
                         {grid.cols} × {grid.rows} ruutua
                         {markCount(grid) ? ` · ${markCount(grid)} V-merkkiä` : ''}
@@ -932,7 +1019,15 @@ function placementLabel(placement: SweaterPlacement): string {
   return placement.charAt(0).toUpperCase() + placement.slice(1)
 }
 
-function SweaterPreview({ sweater, compact = false }: { sweater: Sweater; compact?: boolean }) {
+function SweaterPreview({
+  sweater,
+  compact = false,
+  collapsed = false,
+}: {
+  sweater: Sweater
+  compact?: boolean
+  collapsed?: boolean
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -941,17 +1036,18 @@ function SweaterPreview({ sweater, compact = false }: { sweater: Sweater; compac
     drawSweaterPreview(canvas, sweater)
     const parent = canvas.parentElement
     const maxW = parent?.clientWidth || canvas.width
-    const maxH = compact ? 220 : 520
+    const maxH = collapsed ? 240 : compact ? 220 : 520
     const scale = Math.min(1, maxW / PREVIEW_WIDTH, maxH / PREVIEW_HEIGHT)
     canvas.style.width = `${Math.round(PREVIEW_WIDTH * scale)}px`
     canvas.style.height = `${Math.round(PREVIEW_HEIGHT * scale)}px`
-  }, [sweater, compact])
+  }, [sweater, compact, collapsed])
 
+  const className = collapsed ? 'sweater-preview collapsed' : compact ? 'sweater-preview compact' : 'sweater-preview'
   return (
-    <div className={compact ? 'preview-fit compact' : 'preview-fit'}>
+    <div className={compact || collapsed ? 'preview-fit compact' : 'preview-fit'}>
       <canvas
         ref={ref}
-        className={compact ? 'sweater-preview compact' : 'sweater-preview'}
+        className={className}
         aria-label={`${sweater.name}, paidan esikatselu`}
         width={PREVIEW_WIDTH}
         height={PREVIEW_HEIGHT}
