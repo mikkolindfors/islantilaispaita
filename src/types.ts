@@ -38,15 +38,15 @@ export type Sweater = {
   mainColor?: string
   /** Legacy shared body circumference. Used as fallback when a placement count is missing. */
   stitchesAround?: number
-  /** Stitch count around the chest (rinta). Default 240 when omitted. */
+  /** Stitch count around the chest (rinta). Default 240 when omitted. Valid range 20–300. */
   stitchesChest?: number
-  /** Stitch count around the belly (maha). Default 240 when omitted. */
+  /** Stitch count around the belly (maha). Default 240 when omitted. Valid range 20–300. */
   stitchesBelly?: number
-  /** Stitch count around the hem (helma). Default 240 when omitted. */
+  /** Stitch count around the hem (helma). Default 240 when omitted. Valid range 20–300. */
   stitchesHem?: number
-  /** Stitch count around the sleeve cuff. Default 48 when omitted. */
+  /** Stitch count around the sleeve cuff. Default 48 when omitted. Valid range 20–300. */
   stitchesSleeve?: number
-  /** Stitch count around the collar / yoke. Default 96 when omitted. */
+  /** Stitch count around the collar / yoke. Default 96 when omitted. Valid range 20–300. */
   stitchesCollar?: number
   /** Extra palette colors added by the user before they are painted into a grid. */
   extraColors?: string[]

@@ -127,6 +127,8 @@ export const DEFAULT_STITCHES_BELLY = 240
 export const DEFAULT_STITCHES_HEM = 240
 export const DEFAULT_STITCHES_SLEEVE = 48
 export const DEFAULT_STITCHES_COLLAR = 96
+export const MIN_PLACEMENT_STITCHES = 20
+export const MAX_PLACEMENT_STITCHES = 300
 
 /** Keep known wrap locations. Older saves without the field start with the yoke. */
 export function normalizePlacements(value: unknown): SweaterPlacement[] {
@@ -148,32 +150,32 @@ function normalizeStitchCount(value: unknown, fallback: number, min: number, max
 
 /** Legacy shared body circumference. Invalid or missing values use 240. */
 export function normalizeStitchesAround(value: unknown): number {
-  return normalizeStitchCount(value, DEFAULT_STITCHES_AROUND, 20, 800)
+  return normalizeStitchCount(value, DEFAULT_STITCHES_AROUND, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /** Chest (rinta) circumference. Invalid or missing values use 240. */
 export function normalizeStitchesChest(value: unknown): number {
-  return normalizeStitchCount(value, DEFAULT_STITCHES_CHEST, 20, 800)
+  return normalizeStitchCount(value, DEFAULT_STITCHES_CHEST, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /** Belly (maha) circumference. Invalid or missing values use 240. */
 export function normalizeStitchesBelly(value: unknown): number {
-  return normalizeStitchCount(value, DEFAULT_STITCHES_BELLY, 20, 800)
+  return normalizeStitchCount(value, DEFAULT_STITCHES_BELLY, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /** Hem (helma) circumference. Invalid or missing values use 240. */
 export function normalizeStitchesHem(value: unknown): number {
-  return normalizeStitchCount(value, DEFAULT_STITCHES_HEM, 20, 800)
+  return normalizeStitchCount(value, DEFAULT_STITCHES_HEM, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /** Sleeve cuff circumference. Invalid or missing values use 48. */
 export function normalizeStitchesSleeve(value: unknown): number {
-  return normalizeStitchCount(value, DEFAULT_STITCHES_SLEEVE, 16, 200)
+  return normalizeStitchCount(value, DEFAULT_STITCHES_SLEEVE, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /** Collar / yoke circumference. Invalid or missing values use 96. */
 export function normalizeStitchesCollar(value: unknown): number {
-  return normalizeStitchCount(value, DEFAULT_STITCHES_COLLAR, 20, 400)
+  return normalizeStitchCount(value, DEFAULT_STITCHES_COLLAR, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /**
