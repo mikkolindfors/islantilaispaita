@@ -397,6 +397,14 @@ export default function App() {
     )
   }
 
+  function renameSweater(name: string) {
+    if (!current) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, name }) : sweater)),
+    )
+  }
+
   function renameGrid(gridId: string, label: string) {
     if (!current) return
     const sweaterId = current.id
@@ -531,11 +539,22 @@ export default function App() {
       ) : (
         <main className="stack">
           <section className="card detail-head">
-            <div>
+            <div className="detail-title">
               <a className="back" href="#/">
                 ← Kaikki paidat
               </a>
-              <h1>{current.name}</h1>
+              <label className="sweater-name">
+                Paidalle nimi
+                <input
+                  value={current.name}
+                  maxLength={60}
+                  onChange={(e) => renameSweater(e.target.value)}
+                  onBlur={(e) => {
+                    const next = e.target.value.trim() || 'Paita'
+                    if (next !== current.name) renameSweater(next)
+                  }}
+                />
+              </label>
               <p>Lataa kaaviokuva tai aloita tyhjä kuvio ja maalaa se itse. Kuvasta etsitään erilliset kaavioruudukot.</p>
             </div>
             <button className="ghost" type="button" onClick={() => removeSweater(current.id)}>
@@ -613,54 +632,101 @@ export default function App() {
                 Lisää palettiin
               </button>
             </div>
-            {palette.length === 0 ? (
+            {palette.length === 0 && !current.grids.length ? (
               <p className="empty">Paletti syntyy, kun ruudukoissa on värejä tai lisäät värin yllä. Tyhjään kuvioon voit myös maalata maalausvärillä. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
             ) : (
-              <>
-                <div className="palette">
-                  {palette.map((entry) => {
-                    const rgb = hexToRgb(entry.hex)
-                    const dark = luminance(rgb) < 140
-                    const on = mergeOn ? mergeSet.includes(entry.hex) : selected === entry.hex
-                    const painting = paintOn && paint?.kind === 'color' && paint.hex === entry.hex
-                    return (
-                      <button
-                        key={entry.hex}
-                        type="button"
-                        className={`${on || painting ? 'swatch on' : 'swatch'}${mergeOn && mergeSet.includes(entry.hex) ? ' picked' : ''}`}
-                        style={{ background: entry.hex, color: dark ? '#f7fbfc' : '#1c3038' }}
-                        onClick={() => {
-                          if (mergeOn) {
-                            toggleMerge(entry.hex)
-                            return
-                          }
-                          setSelected(entry.hex)
-                          setReplacement(entry.hex)
-                          if (paintOn) setPaint({ kind: 'color', hex: entry.hex })
-                        }}
-                      >
-                        <span>{entry.hex}</span>
-                        <small>{entry.count} ruutua</small>
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="recolor">
-                  <label>
-                    Uusi väri
-                    <input
-                      type="color"
-                      value={replacement}
-                      onChange={(e) => setReplacement(e.target.value)}
-                      disabled={!selected || mergeOn}
-                    />
-                  </label>
-                  <button type="button" disabled={!selected || mergeOn} onClick={recolor}>
-                    Vaihda valittu väri
-                  </button>
-                </div>
-              </>
+              <div className="palette-row">
+                {palette.length === 0 ? (
+                  <p className="empty">Paletti syntyy, kun ruudukoissa on värejä tai lisäät värin yllä. Tyhjään kuvioon voit myös maalata maalausvärillä. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
+                ) : (
+                  <div className="palette">
+                    {palette.map((entry) => {
+                      const rgb = hexToRgb(entry.hex)
+                      const dark = luminance(rgb) < 140
+                      const on = mergeOn ? mergeSet.includes(entry.hex) : selected === entry.hex
+                      const painting = paintOn && paint?.kind === 'color' && paint.hex === entry.hex
+                      return (
+                        <button
+                          key={entry.hex}
+                          type="button"
+                          className={`${on || painting ? 'swatch on' : 'swatch'}${mergeOn && mergeSet.includes(entry.hex) ? ' picked' : ''}`}
+                          style={{ background: entry.hex, color: dark ? '#f7fbfc' : '#1c3038' }}
+                          onClick={() => {
+                            if (mergeOn) {
+                              toggleMerge(entry.hex)
+                              return
+                            }
+                            setSelected(entry.hex)
+                            setReplacement(entry.hex)
+                            if (paintOn) setPaint({ kind: 'color', hex: entry.hex })
+                          }}
+                        >
+                          <span>{entry.hex}</span>
+                          <small>{entry.count} ruutua</small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                {current.grids.length ? (
+                  <PaletteEditTools
+                    mergeOn={mergeOn}
+                    paintOn={paintOn}
+                    paint={paint}
+                    replacement={replacement}
+                    paletteCount={palette.length}
+                    mergeSet={mergeSet}
+                    mergeKeep={mergeKeep}
+                    onToggleMerge={() => {
+                      setMergeOn((on) => {
+                        const next = !on
+                        if (next) setPaintOn(false)
+                        return next
+                      })
+                      setMergeSet(selected ? [selected] : [])
+                      setMergeKeep(selected)
+                    }}
+                    onTogglePaint={() => {
+                      setPaintOn((on) => {
+                        const next = !on
+                        if (next) setMergeOn(false)
+                        return next
+                      })
+                      if (!paintOn) {
+                        if (selected) setPaint({ kind: 'color', hex: selected })
+                        else setPaint({ kind: 'color', hex: replacement.toLowerCase() })
+                      }
+                    }}
+                    onMergeKeep={setMergeKeep}
+                    onMerge={mergeSelected}
+                    onPaintColor={(hex) => {
+                      setReplacement(hex)
+                      setSelected(hex)
+                      setPaint({ kind: 'color', hex })
+                    }}
+                    onPaintEmpty={() => setPaint({ kind: 'empty' })}
+                    onPaintMark={() => setPaint({ kind: 'mark', mark: 'V' })}
+                    onPaintUnmark={() => setPaint({ kind: 'unmark' })}
+                  />
+                ) : null}
+              </div>
             )}
+            {palette.length ? (
+              <div className="recolor">
+                <label>
+                  Uusi väri
+                  <input
+                    type="color"
+                    value={replacement}
+                    onChange={(e) => setReplacement(e.target.value)}
+                    disabled={!selected || mergeOn}
+                  />
+                </label>
+                <button type="button" disabled={!selected || mergeOn} onClick={recolor}>
+                  Vaihda valittu väri
+                </button>
+              </div>
+            ) : null}
             <div className="main-color">
               <h3>Pääväri</h3>
               <p className="hint">
@@ -722,119 +788,21 @@ export default function App() {
                 )}
               </div>
             </div>
-            {current.grids.length ? (
-              <>
-                <div className="tools">
-                  <button
-                    type="button"
-                    className={mergeOn ? 'secondary' : 'ghost'}
-                    disabled={palette.length < 2}
-                    onClick={() => {
-                      setMergeOn((on) => {
-                        const next = !on
-                        if (next) setPaintOn(false)
-                        return next
-                      })
-                      setMergeSet(selected ? [selected] : [])
-                      setMergeKeep(selected)
-                    }}
-                  >
-                    {mergeOn ? 'Lopeta yhdistäminen' : 'Yhdistä värejä'}
-                  </button>
-                  <button
-                    type="button"
-                    className={paintOn ? 'secondary' : 'ghost'}
-                    onClick={() => {
-                      setPaintOn((on) => {
-                        const next = !on
-                        if (next) setMergeOn(false)
-                        return next
-                      })
-                      if (!paintOn) {
-                        if (selected) setPaint({ kind: 'color', hex: selected })
-                        else setPaint({ kind: 'color', hex: replacement.toLowerCase() })
-                      }
-                    }}
-                  >
-                    {paintOn ? 'Lopeta maalaus' : 'Maalaa ruutuja'}
-                  </button>
-                </div>
-                {mergeOn ? (
-                  <div className="merge-box">
-                    <p className="hint">Valitse vähintään kaksi paletin väriä. Kaikki valitut ruudut vaihtuvat säilytettävään väriin kaikissa tämän paidan ruudukoissa.</p>
-                    <label>
-                      Säilytä tämä väri
-                      <select
-                        value={mergeKeep ?? ''}
-                        onChange={(e) => setMergeKeep(e.target.value)}
-                        disabled={mergeSet.length === 0}
-                      >
-                        {mergeSet.map((hex) => (
-                          <option key={hex} value={hex}>
-                            {hex}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button type="button" disabled={mergeSet.length < 2 || !mergeKeep} onClick={mergeSelected}>
-                      Yhdistä yhdeksi väriksi
-                    </button>
-                  </div>
-                ) : null}
-                {paintOn ? (
-                  <div className="paint-box">
-                    <p className="hint">Valitse paletista tai maalausväristä väri, tyhjennä ruutu tai merkitse V. Napauta tai vedä ruudukossa.</p>
-                    <label className="paint-color">
-                      Maalausväri
-                      <input
-                        type="color"
-                        value={paint?.kind === 'color' ? paint.hex : replacement}
-                        onChange={(e) => {
-                          const hex = e.target.value.toLowerCase()
-                          setReplacement(hex)
-                          setSelected(hex)
-                          setPaint({ kind: 'color', hex })
-                        }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className={paint?.kind === 'empty' ? 'secondary' : 'ghost'}
-                      onClick={() => setPaint({ kind: 'empty' })}
-                    >
-                      Tyhjennä ruutu
-                    </button>
-                    <button
-                      type="button"
-                      className={paint?.kind === 'mark' ? 'secondary' : 'ghost'}
-                      onClick={() => setPaint({ kind: 'mark', mark: 'V' })}
-                    >
-                      Lisää V
-                    </button>
-                    <button
-                      type="button"
-                      className={paint?.kind === 'unmark' ? 'secondary' : 'ghost'}
-                      onClick={() => setPaint({ kind: 'unmark' })}
-                    >
-                      Poista V
-                    </button>
-                  </div>
-                ) : null}
-              </>
-            ) : null}
           </section>
 
           <section className={current.previewCollapsed ? 'card preview-card collapsed' : 'card preview-card'}>
             <div className="preview-head">
               <div>
                 <h2>Paidan kuva</h2>
-                <p className="hint">
-                  Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
-                  Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
-                  Anna kunkin kohdan ruutumäärä sen kuvion valinnan vieressä. Luvut määräävät, kuinka tiheästi kuvio kiertää paidassa.
-                  Kuva päivittyy, kun värit, ruudukot, pääväri, ruutumäärät tai paikat muuttuvat.
-                  Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
-                </p>
+                {current.previewCollapsed ? null : (
+                  <p className="hint">
+                    Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
+                    Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
+                    Anna kunkin kohdan ruutumäärä ja valitse kuvio saman laatikon pudotusvalikosta. Luvut määräävät, kuinka tiheästi kuvio kiertää paidassa.
+                    Kuva päivittyy, kun värit, ruudukot, pääväri, ruutumäärät tai paikat muuttuvat.
+                    Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
+                  </p>
+                )}
               </div>
               <button
                 className="ghost"
@@ -845,72 +813,70 @@ export default function App() {
                 {current.previewCollapsed ? 'Laajenna' : 'Pienennä'}
               </button>
             </div>
-            <div className="placements">
-              {SWEATER_PLACEMENTS.map((placement) => {
-                const assigned = normalizePlacementGrids(current.placementGrids, current.grids, current.placements)[placement] ?? ''
-                const name = `placement-${placement}`
-                const stitch = placementStitch(placement, current)
-                return (
-                  <fieldset key={placement} className="placement-choice">
-                    <legend>{placementLabel(placement)}</legend>
-                    <label className="placement-stitches">
-                      {stitch.label}
-                      <input
-                        type="number"
-                        min={stitch.min}
-                        max={stitch.max}
-                        step={1}
-                        value={stitchDraft[stitch.field] ?? String(stitch.value)}
-                        onChange={(e) => {
-                          const raw = e.target.value
-                          setStitchDraft((prev) => ({ ...prev, [stitch.field]: raw }))
-                          const n = Number(raw)
-                          if (raw !== '' && Number.isFinite(n) && n >= stitch.min && n <= stitch.max) {
-                            setStitchField(stitch.field, raw)
-                          }
-                        }}
-                        onBlur={() => {
-                          const raw = stitchDraft[stitch.field]
-                          if (raw != null) setStitchField(stitch.field, raw === '' ? String(stitch.value) : raw)
-                          setStitchDraft((prev) => {
-                            const next = { ...prev }
-                            delete next[stitch.field]
-                            return next
-                          })
-                        }}
-                      />
-                    </label>
-                    <label className="radio">
-                      <input
-                        type="radio"
-                        name={name}
-                        checked={!assigned}
-                        onChange={() => setPlacementGrid(placement, '')}
-                      />
-                      Ei kuviota
-                    </label>
-                    {current.grids.map((grid) => (
-                      <label key={grid.id} className="radio">
-                        <input
-                          type="radio"
-                          name={name}
-                          checked={assigned === grid.id}
-                          onChange={() => setPlacementGrid(placement, grid.id)}
-                        />
-                        {grid.label}
-                      </label>
-                    ))}
-                  </fieldset>
-                )
-              })}
-            </div>
             {current.previewCollapsed ? (
-              <p className="hint collapsed-note">Paidan kuva on pienennetty. Paina Laajenna, niin koko esikatselu näkyy taas.</p>
-            ) : null}
-            {current.grids.length === 0 ? (
-              <p className="empty">Lataa kaavio tai luo uusi kuvio, niin paidan kuva piirtyy ruudukoiden väreillä.</p>
+              <p className="hint collapsed-note">Paidan kuva on pienennetty. Paina Laajenna, niin paikkavalinnat ja esikatselu näkyvät taas.</p>
             ) : (
-              <SweaterPreview sweater={current} collapsed={Boolean(current.previewCollapsed)} />
+              <>
+                <div className="placements">
+                  {SWEATER_PLACEMENTS.map((placement) => {
+                    const assigned = normalizePlacementGrids(current.placementGrids, current.grids, current.placements)[placement] ?? ''
+                    const stitch = placementStitch(placement, current)
+                    return (
+                      <fieldset key={placement} className="placement-choice">
+                        <legend>{placementLabel(placement)}</legend>
+                        <label className="placement-stitches">
+                          Ruutujen määrä
+                          <input
+                            type="number"
+                            min={stitch.min}
+                            max={stitch.max}
+                            step={1}
+                            aria-label={stitch.label}
+                            value={stitchDraft[stitch.field] ?? String(stitch.value)}
+                            onChange={(e) => {
+                              const raw = e.target.value
+                              setStitchDraft((prev) => ({ ...prev, [stitch.field]: raw }))
+                              const n = Number(raw)
+                              if (raw !== '' && Number.isFinite(n) && n >= stitch.min && n <= stitch.max) {
+                                setStitchField(stitch.field, raw)
+                              }
+                            }}
+                            onBlur={() => {
+                              const raw = stitchDraft[stitch.field]
+                              if (raw != null) setStitchField(stitch.field, raw === '' ? String(stitch.value) : raw)
+                              setStitchDraft((prev) => {
+                                const next = { ...prev }
+                                delete next[stitch.field]
+                                return next
+                              })
+                            }}
+                          />
+                        </label>
+                        <label className="placement-pattern">
+                          Kuvio
+                          <select
+                            value={assigned}
+                            aria-label={`${placementLabel(placement)}: kuvio`}
+                            onChange={(e) => setPlacementGrid(placement, e.target.value)}
+                          >
+                            <option value="">Ei kuviota</option>
+                            {current.grids.map((grid) => (
+                              <option key={grid.id} value={grid.id}>
+                                {grid.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </fieldset>
+                    )
+                  })}
+                </div>
+                {current.grids.length === 0 ? (
+                  <p className="empty">Lataa kaavio tai luo uusi kuvio, niin paidan kuva piirtyy ruudukoiden väreillä.</p>
+                ) : (
+                  <SweaterPreview sweater={current} />
+                )}
+              </>
             )}
           </section>
 
@@ -985,6 +951,114 @@ export default function App() {
           </section>
         </main>
       )}
+    </div>
+  )
+}
+
+function PaletteEditTools({
+  mergeOn,
+  paintOn,
+  paint,
+  replacement,
+  paletteCount,
+  mergeSet,
+  mergeKeep,
+  onToggleMerge,
+  onTogglePaint,
+  onMergeKeep,
+  onMerge,
+  onPaintColor,
+  onPaintEmpty,
+  onPaintMark,
+  onPaintUnmark,
+}: {
+  mergeOn: boolean
+  paintOn: boolean
+  paint: Paint | null
+  replacement: string
+  paletteCount: number
+  mergeSet: string[]
+  mergeKeep: string | null
+  onToggleMerge: () => void
+  onTogglePaint: () => void
+  onMergeKeep: (hex: string) => void
+  onMerge: () => void
+  onPaintColor: (hex: string) => void
+  onPaintEmpty: () => void
+  onPaintMark: () => void
+  onPaintUnmark: () => void
+}) {
+  return (
+    <div className="palette-tools">
+      <div className="tools">
+        <button
+          type="button"
+          className={mergeOn ? 'secondary' : 'ghost'}
+          disabled={paletteCount < 2}
+          onClick={onToggleMerge}
+        >
+          {mergeOn ? 'Lopeta yhdistäminen' : 'Yhdistä värejä'}
+        </button>
+        <button type="button" className={paintOn ? 'secondary' : 'ghost'} onClick={onTogglePaint}>
+          {paintOn ? 'Lopeta maalaus' : 'Maalaa ruutuja'}
+        </button>
+      </div>
+      {mergeOn ? (
+        <div className="merge-box">
+          <p className="hint">Valitse vähintään kaksi paletin väriä. Kaikki valitut ruudut vaihtuvat säilytettävään väriin kaikissa tämän paidan ruudukoissa.</p>
+          <label>
+            Säilytä tämä väri
+            <select
+              value={mergeKeep ?? ''}
+              onChange={(e) => onMergeKeep(e.target.value)}
+              disabled={mergeSet.length === 0}
+            >
+              {mergeSet.map((hex) => (
+                <option key={hex} value={hex}>
+                  {hex}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" disabled={mergeSet.length < 2 || !mergeKeep} onClick={onMerge}>
+            Yhdistä yhdeksi väriksi
+          </button>
+        </div>
+      ) : null}
+      {paintOn ? (
+        <div className="paint-box">
+          <p className="hint">Valitse paletista tai maalausväristä väri, tyhjennä ruutu tai merkitse V. Napauta tai vedä ruudukossa.</p>
+          <label className="paint-color">
+            Maalausväri
+            <input
+              type="color"
+              value={paint?.kind === 'color' ? paint.hex : replacement}
+              onChange={(e) => onPaintColor(e.target.value.toLowerCase())}
+            />
+          </label>
+          <button
+            type="button"
+            className={paint?.kind === 'empty' ? 'secondary' : 'ghost'}
+            onClick={onPaintEmpty}
+          >
+            Tyhjennä ruutu
+          </button>
+          <button
+            type="button"
+            className={paint?.kind === 'mark' ? 'secondary' : 'ghost'}
+            onClick={onPaintMark}
+          >
+            Lisää V
+          </button>
+          <button
+            type="button"
+            className={paint?.kind === 'unmark' ? 'secondary' : 'ghost'}
+            onClick={onPaintUnmark}
+          >
+            Poista V
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -1079,11 +1153,9 @@ function placementStitch(
 function SweaterPreview({
   sweater,
   compact = false,
-  collapsed = false,
 }: {
   sweater: Sweater
   compact?: boolean
-  collapsed?: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
 
@@ -1093,15 +1165,15 @@ function SweaterPreview({
     drawSweaterPreview(canvas, sweater)
     const parent = canvas.parentElement
     const maxW = parent?.clientWidth || canvas.width
-    const maxH = collapsed ? 240 : compact ? 220 : 520
+    const maxH = compact ? 220 : 520
     const scale = Math.min(1, maxW / PREVIEW_WIDTH, maxH / PREVIEW_HEIGHT)
     canvas.style.width = `${Math.round(PREVIEW_WIDTH * scale)}px`
     canvas.style.height = `${Math.round(PREVIEW_HEIGHT * scale)}px`
-  }, [sweater, compact, collapsed])
+  }, [sweater, compact])
 
-  const className = collapsed ? 'sweater-preview collapsed' : compact ? 'sweater-preview compact' : 'sweater-preview'
+  const className = compact ? 'sweater-preview compact' : 'sweater-preview'
   return (
-    <div className={compact || collapsed ? 'preview-fit compact' : 'preview-fit'}>
+    <div className={compact ? 'preview-fit compact' : 'preview-fit'}>
       <canvas
         ref={ref}
         className={className}
