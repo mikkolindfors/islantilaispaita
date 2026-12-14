@@ -54,7 +54,7 @@ export function gridPixelSize(grid: Grid, cellSize?: number): { width: number; h
   }
 }
 
-/** Draw the same chart the on-screen canvas uses: colors, empty cells, marks, and numbering. */
+/** Draw the same chart the on-screen canvas uses: colors, empty gaps, marks, and numbering. */
 export function drawGrid(ctx: CanvasRenderingContext2D, grid: Grid, cellSize?: number): GridMetrics {
   const { rowLabels, colLabels, cell, padL, padB, padT, padR } = gridMetrics(grid, cellSize)
   const width = padL + grid.cols * cell + padR
@@ -81,13 +81,14 @@ export function drawGrid(ctx: CanvasRenderingContext2D, grid: Grid, cellSize?: n
       const x = padL + c * cell
       const y = padT + r * cell
       const empty = Boolean(grid.empty?.[i])
+      // Cleared stitches are gaps: no fill and no cell edges. Neighboring filled stitches keep theirs.
       if (!empty) {
         ctx.fillStyle = grid.cells[i] ?? '#ddd'
         ctx.fillRect(x, y, cell, cell)
+        ctx.strokeStyle = 'rgba(40, 58, 66, 0.35)'
+        ctx.lineWidth = Math.max(1, cell / 22)
+        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
       }
-      ctx.strokeStyle = empty ? 'rgba(40, 58, 66, 0.55)' : 'rgba(40, 58, 66, 0.35)'
-      ctx.lineWidth = Math.max(1, cell / 22)
-      ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1)
       const mark = vOnlyMark(grid.marks?.[i])
       if (mark) {
         const fill = empty ? '#f7fbfc' : (grid.cells[i] ?? '#ddd')

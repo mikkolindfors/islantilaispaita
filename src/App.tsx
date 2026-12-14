@@ -6,6 +6,7 @@ import {
   insertCol,
   insertRow,
   knittingColLabels,
+  knittingRowLabels,
   mergeColors,
   paintCell,
   removeCol,
@@ -15,8 +16,9 @@ import {
   type Side,
 } from './lib/gridEdit'
 import { downloadSweaterPdf } from './lib/pdf'
-import { loadStore, saveStore, touch, uid } from './lib/storage'
-import type { Grid, Sweater } from './types'
+import { loadStore, normalizePlacements, saveStore, touch, uid } from './lib/storage'
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, drawSweaterPreview } from './lib/sweaterPreview'
+import { SWEATER_PLACEMENTS, type Grid, type Sweater, type SweaterPlacement } from './types'
 
 function routeFromHash(): { page: 'list' } | { page: 'sweater'; id: string } {
   const hash = window.location.hash.replace(/^#/, '')
@@ -86,6 +88,7 @@ export default function App() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       grids: [],
+      placements: ['kaulus'],
     }
     persist([sweater, ...sweaters])
     setName('')
@@ -96,6 +99,35 @@ export default function App() {
   function removeSweater(id: string) {
     persist(sweaters.filter((s) => s.id !== id))
     window.location.hash = '#/'
+  }
+
+  function addBlankPattern() {
+    if (!current) return
+    const n =
+      current.grids.reduce((max, grid) => {
+        const match = Number(grid.label.match(/Kuvio (\d+)/)?.[1] ?? 0)
+        return Math.max(max, match)
+      }, 0) + 1
+    const size = 5
+    const count = size * size
+    const grid: Grid = {
+      id: uid(),
+      label: `Kuvio ${n}`,
+      cols: size,
+      rows: size,
+      cells: new Array<string>(count).fill('#f7fbfc'),
+      empty: new Array<boolean>(count).fill(true),
+      outside: new Array<boolean>(count).fill(false),
+      marks: new Array<string>(count).fill(''),
+      rowLabels: knittingRowLabels(size),
+      colLabels: knittingColLabels(size),
+    }
+    persist(
+      sweaters.map((sweater) =>
+        sweater.id === current.id ? touch({ ...sweater, grids: [...sweater.grids, grid] }) : sweater,
+      ),
+    )
+    setMessage('Lisättiin tyhjä 5×5 kuvio. Maalaa ruutuja tai muuta kokoa riveillä ja sarakkeilla.')
   }
 
   async function addFiles(fileList: FileList | null) {
@@ -248,6 +280,21 @@ export default function App() {
     )
   }
 
+  function togglePlacement(placement: SweaterPlacement) {
+    if (!current) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) => {
+        if (sweater.id !== sweaterId) return sweater
+        const placements = normalizePlacements(sweater.placements)
+        const next = placements.includes(placement)
+          ? placements.filter((item) => item !== placement)
+          : [...placements, placement]
+        return touch({ ...sweater, placements: next })
+      }),
+    )
+  }
+
   function toggleGridCollapsed(gridId: string) {
     if (!current) return
     persist(
@@ -268,7 +315,7 @@ export default function App() {
     setMessage('Luodaan PDF:ää…')
     try {
       await downloadSweaterPdf(current)
-      setMessage(`PDF ladattu: ${current.grids.length} ruudukkoa, yksi ruudukko per sivu.`)
+      setMessage(`PDF ladattu: paidan kuva ja ${current.grids.length} ruudukkoa, kukin omalla sivullaan.`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'PDF:n luonti epäonnistui.')
     }
@@ -293,10 +340,11 @@ export default function App() {
           <section className="card hero">
             <h1>Tee kaavioista selkeä ruudukko</h1>
             <p>
-              Nimeä paita, kuvaa tai lataa neulekaaviot ja saat jokaisesta ruudukosta oman digitaalisen version.
+              Nimeä paita, kuvaa tai lataa neulekaaviot, tai aloita tyhjä kuvio ja maalaa se itse. Jokaisesta ruudukosta saat oman digitaalisen version.
               Rivinumerot, sarakenumerot ja kavennin V luetaan kuvasta. Samat värit näkyvät yhteisenä
               palettina, ja värin voi vaihtaa kerralla. Värit voi yhdistää, ruutuja maalata, tyhjentää tai merkitä
-              V:llä, rivejä tai sarakkeita lisätä tai poistaa, ja ruudukot voi pienentää. Sarakkeet numeroidaan oikealta
+              V:llä, rivejä tai sarakkeita lisätä tai poistaa, ja ruudukot voi pienentää. Tyhjennetty ruutu katoaa
+              kaaviosta kokonaan. Paidan esikatselu näyttää kuvion valituissa kohdissa. Sarakkeet numeroidaan oikealta
               vasemmalle.
             </p>
             <form className="create" onSubmit={createSweater}>
@@ -343,7 +391,7 @@ export default function App() {
                 ← Kaikki paidat
               </a>
               <h1>{current.name}</h1>
-              <p>Lisää yksi tai useampi kuva. Jokaisesta kuvasta etsitään erilliset kaavioruudukot.</p>
+              <p>Lataa kaaviokuva tai aloita tyhjä kuvio ja maalaa se itse. Kuvasta etsitään erilliset kaavioruudukot.</p>
             </div>
             <button className="ghost" type="button" onClick={() => removeSweater(current.id)}>
               Poista paita
@@ -358,6 +406,9 @@ export default function App() {
               </button>
               <button type="button" className="secondary" disabled={busy} onClick={() => cameraRef.current?.click()}>
                 Ota kuva
+              </button>
+              <button type="button" className="ghost" disabled={busy} onClick={addBlankPattern}>
+                Uusi kuvio
               </button>
             </div>
             <input
@@ -384,7 +435,7 @@ export default function App() {
           <section className="card">
             <h2>Yhteinen paletti</h2>
             {palette.length === 0 ? (
-              <p className="empty">Paletti syntyy, kun ruudukot on luettu. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
+              <p className="empty">Paletti syntyy, kun ruudukoissa on värejä. Tyhjään kuvioon voit valita maalausvärin maalauslaatikosta. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
             ) : (
               <>
                 <div className="palette">
@@ -461,7 +512,7 @@ export default function App() {
                       })
                       if (!paintOn) {
                         if (selected) setPaint({ kind: 'color', hex: selected })
-                        else if (!paint) setPaint({ kind: 'empty' })
+                        else setPaint({ kind: 'color', hex: replacement.toLowerCase() })
                       }
                     }}
                   >
@@ -492,7 +543,20 @@ export default function App() {
                 ) : null}
                 {paintOn ? (
                   <div className="paint-box">
-                    <p className="hint">Valitse paletista väri, tyhjennä ruutu tai merkitse V. Napauta tai vedä ruudukossa.</p>
+                    <p className="hint">Valitse paletista tai maalausväristä väri, tyhjennä ruutu tai merkitse V. Napauta tai vedä ruudukossa.</p>
+                    <label className="paint-color">
+                      Maalausväri
+                      <input
+                        type="color"
+                        value={paint?.kind === 'color' ? paint.hex : replacement}
+                        onChange={(e) => {
+                          const hex = e.target.value.toLowerCase()
+                          setReplacement(hex)
+                          setSelected(hex)
+                          setPaint({ kind: 'color', hex })
+                        }}
+                      />
+                    </label>
                     <button
                       type="button"
                       className={paint?.kind === 'empty' ? 'secondary' : 'ghost'}
@@ -520,18 +584,52 @@ export default function App() {
             ) : null}
           </section>
 
+          <section className="card preview-card">
+            <h2>Paidan kuva</h2>
+            <p className="hint">
+              Kuvio kiertää paidan valituissa kohdissa. Kuva päivittyy, kun värit, ruudukot tai paikat muuttuvat.
+              Tyhjät ruudut näkyvät nauhassa pohjavärinä.
+            </p>
+            <div className="placements" role="group" aria-label="Kuvion paikat">
+              {SWEATER_PLACEMENTS.map((placement) => {
+                const on = normalizePlacements(current.placements).includes(placement)
+                return (
+                  <button
+                    key={placement}
+                    type="button"
+                    className={on ? 'secondary' : 'ghost'}
+                    aria-pressed={on}
+                    onClick={() => togglePlacement(placement)}
+                  >
+                    {placementLabel(placement)}
+                  </button>
+                )
+              })}
+            </div>
+            {current.grids.length === 0 ? (
+              <p className="empty">Lataa kaavio tai luo uusi kuvio, niin paidan kuva piirtyy ruudukoiden väreillä.</p>
+            ) : (
+              <SweaterPreview sweater={current} />
+            )}
+          </section>
+
           <section className="grids">
             <div className="grids-head">
               <div>
                 <h2>Ruudukot</h2>
-                <p className="hint">PDF:ssä jokainen ruudukko on omalla sivullaan, tulostusmarginaaleilla.</p>
+                <p className="hint">PDF:ssä ensin paidan kuva, sitten jokainen ruudukko omalla sivullaan.</p>
               </div>
-              <button type="button" disabled={!current.grids.length || pdfBusy || busy} onClick={() => void downloadPdf()}>
-                {pdfBusy ? 'Luodaan PDF:ää…' : 'Lataa PDF'}
-              </button>
+              <div className="grid-actions">
+                <button type="button" className="ghost" disabled={busy} onClick={addBlankPattern}>
+                  Uusi kuvio
+                </button>
+                <button type="button" disabled={!current.grids.length || pdfBusy || busy} onClick={() => void downloadPdf()}>
+                  {pdfBusy ? 'Luodaan PDF:ää…' : 'Lataa PDF'}
+                </button>
+              </div>
             </div>
             {current.grids.length === 0 ? (
-              <p className="empty card">Ei vielä ruudukoita. Lataa kaaviokuva.</p>
+              <p className="empty card">Ei vielä ruudukoita. Lataa kaaviokuva tai luo tyhjä kuvio.</p>
             ) : (
               current.grids.map((grid) => (
                 <article className={grid.collapsed ? 'card grid-card collapsed' : 'card grid-card'} key={grid.id}>
@@ -585,6 +683,38 @@ function filledCells(grid: Grid): string[] {
 
 function markCount(grid: Grid): number {
   return grid.marks?.filter((mark) => vOnlyMark(mark) === 'V').length ?? 0
+}
+
+function placementLabel(placement: SweaterPlacement): string {
+  if (placement === 'hihan suu') return 'Hihan suu'
+  return placement.charAt(0).toUpperCase() + placement.slice(1)
+}
+
+function SweaterPreview({ sweater }: { sweater: Sweater }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    drawSweaterPreview(canvas, sweater)
+    const parent = canvas.parentElement
+    const maxW = parent?.clientWidth || canvas.width
+    const scale = Math.min(1, maxW / PREVIEW_WIDTH, 520 / PREVIEW_HEIGHT)
+    canvas.style.width = `${Math.round(PREVIEW_WIDTH * scale)}px`
+    canvas.style.height = `${Math.round(PREVIEW_HEIGHT * scale)}px`
+  }, [sweater])
+
+  return (
+    <div className="preview-fit">
+      <canvas
+        ref={ref}
+        className="sweater-preview"
+        aria-label={`${sweater.name}, paidan esikatselu`}
+        width={PREVIEW_WIDTH}
+        height={PREVIEW_HEIGHT}
+      />
+    </div>
+  )
 }
 
 function GridShapeEditor({ grid, onChange }: { grid: Grid; onChange: (next: Grid, note: string) => void }) {
