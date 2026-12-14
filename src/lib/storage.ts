@@ -13,24 +13,80 @@ export function loadStore(): StoreData {
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.sweaters)) return empty()
     return {
       version: 1,
-      sweaters: parsed.sweaters.map((sweater) => {
-        const mainColor = normalizeMainColor(sweater.mainColor)
-        const grids = Array.isArray(sweater.grids)
-          ? sweater.grids.map((grid) => normalizeGridColLabels(normalizeGridMarks(grid)))
-          : []
-        return {
-          ...sweater,
-          placements: normalizePlacements(sweater.placements),
-          placementGrids: normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements),
-          stitchesAround: normalizeStitchesAround(sweater.stitchesAround),
-          ...(mainColor ? { mainColor } : { mainColor: undefined }),
-          grids,
-        }
-      }),
+      sweaters: parsed.sweaters.map((sweater) => normalizeSweater(sweater)),
     }
   } catch {
     return empty()
   }
+}
+
+/** Normalize a stored or imported sweater so grids, placements, and colors are usable. */
+export function normalizeSweater(sweater: Sweater): Sweater {
+  const mainColor = normalizeMainColor(sweater.mainColor)
+  const grids = Array.isArray(sweater.grids)
+    ? sweater.grids.map((grid) => normalizeGrid(grid)).filter((grid): grid is Grid => Boolean(grid))
+    : []
+  const extraColors = normalizeExtraColors(sweater.extraColors)
+  return {
+    ...sweater,
+    id: typeof sweater.id === 'string' && sweater.id ? sweater.id : uid(),
+    name: typeof sweater.name === 'string' && sweater.name.trim() ? sweater.name.trim() : 'Tuotu paita',
+    createdAt: Number.isFinite(sweater.createdAt) ? sweater.createdAt : Date.now(),
+    updatedAt: Number.isFinite(sweater.updatedAt) ? sweater.updatedAt : Date.now(),
+    placements: normalizePlacements(sweater.placements),
+    placementGrids: normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements),
+    stitchesAround: normalizeStitchesAround(sweater.stitchesAround),
+    ...(mainColor ? { mainColor } : { mainColor: undefined }),
+    extraColors,
+    grids,
+  }
+}
+
+function normalizeGrid(grid: unknown): Grid | null {
+  if (!grid || typeof grid !== 'object') return null
+  const raw = grid as Partial<Grid>
+  const cols = Math.max(1, Math.round(Number(raw.cols) || 0))
+  const rows = Math.max(1, Math.round(Number(raw.rows) || 0))
+  if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols > 400 || rows > 400) return null
+  const n = cols * rows
+  const cells = Array.isArray(raw.cells) ? raw.cells.map((cell) => (typeof cell === 'string' ? cell.toLowerCase() : '#f7fbfc')) : []
+  while (cells.length < n) cells.push('#f7fbfc')
+  const bools = (value: unknown): boolean[] | undefined => {
+    if (!Array.isArray(value)) return undefined
+    const next = new Array<boolean>(n).fill(false)
+    for (let i = 0; i < n; i++) next[i] = Boolean(value[i])
+    return next
+  }
+  const labels = (value: unknown): string[] | undefined => {
+    if (!Array.isArray(value)) return undefined
+    return value.map((item) => (typeof item === 'string' || typeof item === 'number' ? String(item) : ''))
+  }
+  const marks = Array.isArray(raw.marks) ? raw.marks.map((mark) => (typeof mark === 'string' ? mark : '')) : undefined
+  const next: Grid = {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
+    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : 'Ruudukko',
+    cols,
+    rows,
+    cells: cells.slice(0, n),
+    empty: bools(raw.empty),
+    outside: bools(raw.outside),
+    marks,
+    rowLabels: labels(raw.rowLabels),
+    colLabels: labels(raw.colLabels),
+    collapsed: Boolean(raw.collapsed),
+  }
+  return normalizeGridColLabels(normalizeGridMarks(next))
+}
+
+/** Unique normalized hex colors kept on the sweater palette. */
+export function normalizeExtraColors(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const next: string[] = []
+  for (const item of value) {
+    const hex = normalizeMainColor(item)
+    if (hex && !next.includes(hex)) next.push(hex)
+  }
+  return next
 }
 
 export function saveStore(data: StoreData): void {

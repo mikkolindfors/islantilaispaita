@@ -7,7 +7,7 @@ Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttölii
 1. Luo paita ja anna sille nimi.
 2. Lataa yksi tai useampi kuva, ota kuva kameralla, tai luo tyhjä 5×5 kuvio painikkeella Uusi kuvio. Tyhjän kuvion kaikki ruudut ovat aukkoja ilman reunoja. Rivit numeroidaan alhaalta 1:stä ja sarakkeet oikealta vasemmalle. Maalaa värit, lisää V-merkkejä ja muuta kokoa olemassa olevilla työkaluilla.
 3. Sovellus etsii kuvasta kaavioruudukot, rivi- ja sarakenumerot sekä kavenninmerkin V, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen. Tyhjät ruudut näkyvät aukkoina ilman täyttöä ja ilman ruudun reunoja. Muita kirjaimia ruutuihin ei tunnisteta.
-4. Valitse paletista väri ja vaihda se. Muutos päivittyy kaikkiin paidan ruudukoihin. Valitse myös paidan pääväri paletista tai vapaalla värivalitsimella. Pääväri täyttää kuviottomat paidan osat ja kuvionauhan tyhjät ruudut. Jos pääväriä ei ole valittu, käytetään paletin vaaleinta väriä tai neutraalia lankaväriä.
+4. Valitse paletista väri ja vaihda se. Muutos päivittyy kaikkiin paidan ruudukoihin. Lisää palettiin uusi väri värivalitsimella, kun teet omaa kuviota, ja maalaa sillä. Lisätty väri tallentuu paidan mukana, vaikka sillä ei olisi vielä maalattu ruutuja. Valitse myös paidan pääväri paletista tai vapaalla värivalitsimella. Pääväri täyttää kuviottomat paidan osat ja kuvionauhan tyhjät ruudut. Jos pääväriä ei ole valittu, käytetään paletin vaaleinta väriä tai neutraalia lankaväriä.
 5. Yhdistä paletin värejä: valitse vähintään kaksi väriä ja säilytettävä väri. Kaikki valitut ruudut vaihtuvat samaan väriin.
 6. Jos tunnistus meni väärin tai kuvio aloitettiin tyhjänä, maalaa yksittäisiä ruutuja paletin tai maalausvärin värillä, tyhjennä ruutu kokonaan tai lisää tai poista V. Tyhjennetty ruutu katoaa: ei täyttöä eikä ruudun reunoja. Viereiset värilliset ruudut pitävät omat reunansa.
 7. Lisää rivi tai sarake kopioimalla valittu viereinen, tai poista rivi tai sarake. Muokkauksen jälkeen rivit numeroidaan alhaalta 1:stä ylöspäin ja sarakkeet oikealta vasemmalle 1:stä, ilman aukkoja.
@@ -15,9 +15,10 @@ Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttölii
 9. Pienennä ruudukko, jotta yhteinen paletti pysyy helpommin näkyvissä. Otsikko ja painikkeet jäävät näkyviin, ja ruudukon voi laajentaa takaisin. Pienennys tallentuu paidan mukana.
 10. Anna ruutujen määrä paidan ympäri. Oletus on 240. Luku määrää, kuinka leveänä ja kuinka monta kertaa kuvio kiertää paidan kuvassa.
 11. Valitse jokaiselle kohdalle radiopainikkeilla yksi ruudukko: kaulus, rinta, maha, helma ja hihan suu. Esimerkiksi kaulukseen voi tulla Kuvio 2 ja rintaan Kuvio 1. Valinta Ei kuviota jättää kohdan ilman kuviota. Saman ruudukon voi valita useaan kohtaan. Paidan kuva piirtyy pitkillä hihoilla, kaavion suuntaisesti, nykyisillä väreillä, päävärillä ja ruudukoilla. Valinnat, pääväri ja ympärysmitta tallentuvat paidan mukana.
-12. Lataa PDF tulostusta varten. Ensimmäisellä sivulla on paidan kuva. Sen jälkeen jokainen ruudukko on omalla sivullaan väreineen, aukkokohtineen, merkkeineen ja numerointeineen.
+12. Lataa PDF tulostusta varten. Ensimmäisellä sivulla on paidan kuva. Sen jälkeen jokainen ruudukko on omalla sivullaan väreineen, aukkokohtineen, merkkeineen ja numerointeineen. PDF sisältää myös paidan rakenteiset tiedot, jotta saman tiedoston voi tuoda toisella laitteella tai toisessa selaimessa.
+13. Etusivulla voit tuoda aiemmin ladatun PDF:n uutena paitana. Etusivun paidat näkyvät ruudukkona: nimi, ruudukoiden määrä ja paidan esikatselukuva. Ruutua napauttamalla paita aukeaa.
 
-Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa. Pienennys, numerointi, kuvion paikat, pääväri ja ympärysmitta kuuluvat samaan tallennukseen.
+Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa. Pienennys, numerointi, kuvion paikat, pääväri, ympärysmitta ja lisätyt palettivärit kuuluvat samaan tallennukseen. Täytetyt ruudut, tyhjät ruudut, V-merkit ja paletti säilyvät PDF-tuonnissa.
 
 HEIC-kuvat eivät aukea kaikissa selaimissa. Käytä silloin JPG- tai PNG-kuvaa.
 
