@@ -1,5 +1,5 @@
 import { normalizeGridColLabels, normalizeGridMarks } from './gridEdit'
-import type { StoreData, Sweater } from '../types'
+import { SWEATER_PLACEMENTS, type StoreData, type Sweater, type SweaterPlacement } from '../types'
 
 const KEY = 'islantilaispaita.v1'
 
@@ -15,6 +15,7 @@ export function loadStore(): StoreData {
       version: 1,
       sweaters: parsed.sweaters.map((sweater) => ({
         ...sweater,
+        placements: normalizePlacements(sweater.placements),
         grids: Array.isArray(sweater.grids)
           ? sweater.grids.map((grid) => normalizeGridColLabels(normalizeGridMarks(grid)))
           : [],
@@ -36,4 +37,18 @@ export function uid(): string {
 
 export function touch(sweater: Sweater): Sweater {
   return { ...sweater, updatedAt: Date.now() }
+}
+
+const PLACEMENT_SET = new Set<string>(SWEATER_PLACEMENTS)
+
+/** Keep known wrap locations. Older saves without the field start with the yoke. */
+export function normalizePlacements(value: unknown): SweaterPlacement[] {
+  if (!Array.isArray(value)) return ['kaulus']
+  const next: SweaterPlacement[] = []
+  for (const item of value) {
+    if (typeof item !== 'string' || !PLACEMENT_SET.has(item)) continue
+    const placement = item as SweaterPlacement
+    if (!next.includes(placement)) next.push(placement)
+  }
+  return next
 }

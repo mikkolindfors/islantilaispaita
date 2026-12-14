@@ -1,5 +1,6 @@
 import type { Grid, Sweater } from '../types'
 import { renderGridCanvas } from './gridDraw'
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, renderSweaterPreviewCanvas } from './sweaterPreview'
 
 const A4_SHORT = 595.28
 const A4_LONG = 841.89
@@ -29,9 +30,11 @@ export function pdfFileName(name: string): string {
 export async function downloadSweaterPdf(sweater: Sweater): Promise<void> {
   if (!sweater.grids.length) throw new Error('Ei ruudukoita tulostettavaksi.')
   await document.fonts.ready
-  const pages: PageImage[] = []
+  const total = sweater.grids.length + 1
+  const pages: PageImage[] = [await renderPreviewPage(sweater, total)]
   for (let i = 0; i < sweater.grids.length; i++) {
-    pages.push(await renderPage(sweater, sweater.grids[i], i, sweater.grids.length))
+    pages.push(await renderPage(sweater, sweater.grids[i], i + 1, total))
+    // renderPage prints index + 1, so the first grid is page 2 after the preview.
   }
   const pdfBytes = buildPdf(pages)
   const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' })
@@ -43,6 +46,48 @@ export async function downloadSweaterPdf(sweater: Sweater): Promise<void> {
   link.click()
   link.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+
+async function renderPreviewPage(sweater: Sweater, total: number): Promise<PageImage> {
+  const pageW = A4_SHORT
+  const pageH = A4_LONG
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(pageW * PRINT_SCALE)
+  canvas.height = Math.round(pageH * PRINT_SCALE)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('PDF-sivun piirto epäonnistui.')
+  ctx.scale(PRINT_SCALE, PRINT_SCALE)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, pageW, pageH)
+
+  const innerW = pageW - PAGE_MARGIN * 2
+  const innerH = pageH - PAGE_MARGIN * 2 - HEADER_H - FOOTER_H
+  const preview = renderSweaterPreviewCanvas(sweater)
+  const scale = Math.min((innerW * MAX_FILL) / PREVIEW_WIDTH, (innerH * MAX_FILL) / PREVIEW_HEIGHT)
+  const drawW = PREVIEW_WIDTH * scale
+  const drawH = PREVIEW_HEIGHT * scale
+  const x = PAGE_MARGIN + (innerW - drawW) / 2
+  const y = PAGE_MARGIN + HEADER_H + (innerH - drawH) / 2
+
+  ctx.fillStyle = '#1c3038'
+  ctx.font = '700 16px "Nunito Sans", sans-serif'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillText(clipText(ctx, sweater.name, innerW), PAGE_MARGIN, PAGE_MARGIN + 18)
+  ctx.fillStyle = '#3d5560'
+  ctx.font = '600 13px "Nunito Sans", sans-serif'
+  ctx.fillText('Paidan kuva', PAGE_MARGIN, PAGE_MARGIN + 38)
+
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(preview, x, y, drawW, drawH)
+
+  ctx.fillStyle = '#5a7380'
+  ctx.font = '600 11px "Nunito Sans", sans-serif'
+  ctx.textAlign = 'right'
+  ctx.fillText(`1 / ${total}`, pageW - PAGE_MARGIN, pageH - PAGE_MARGIN + 4)
+
+  const jpeg = await canvasToJpeg(canvas)
+  return { jpeg, imgW: canvas.width, imgH: canvas.height, pageW, pageH }
 }
 
 async function renderPage(sweater: Sweater, grid: Grid, index: number, total: number): Promise<PageImage> {

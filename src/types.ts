@@ -5,7 +5,7 @@ export type Grid = {
   rows: number
   /** Row-major hex colors, length cols * rows. */
   cells: string[]
-  /** True when the stitch cell is unfilled (outline only). */
+  /** True when the stitch cell is cleared. Shown as a gap: no fill and no cell edges. */
   empty?: boolean[]
   /** True when the cell is outside the drawn chart (taper / missing square). */
   outside?: boolean[]
@@ -19,12 +19,19 @@ export type Grid = {
   collapsed?: boolean
 }
 
+/** Where a chart motif may wrap on the sweater preview. */
+export const SWEATER_PLACEMENTS = ['kaulus', 'rinta', 'maha', 'helma', 'hihan suu'] as const
+
+export type SweaterPlacement = (typeof SWEATER_PLACEMENTS)[number]
+
 export type Sweater = {
   id: string
   name: string
   createdAt: number
   updatedAt: number
   grids: Grid[]
+  /** Motif wrap locations for the sweater preview. Omitted on older saves. */
+  placements?: SweaterPlacement[]
 }
 
 export type StoreData = {

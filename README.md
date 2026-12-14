@@ -5,17 +5,18 @@ Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttölii
 ## Käyttö
 
 1. Luo paita ja anna sille nimi.
-2. Lataa yksi tai useampi kuva tai ota kuva kameralla.
-3. Sovellus etsii kuvasta kaavioruudukot, rivi- ja sarakenumerot sekä kavenninmerkin V, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen. Tyhjät ruudut piirretään reunuksina. Muita kirjaimia ruutuihin ei tunnisteta.
+2. Lataa yksi tai useampi kuva, ota kuva kameralla, tai luo tyhjä 5×5 kuvio painikkeella Uusi kuvio. Tyhjän kuvion kaikki ruudut ovat aukkoja ilman reunoja. Rivit numeroidaan alhaalta 1:stä ja sarakkeet oikealta vasemmalle. Maalaa värit, lisää V-merkkejä ja muuta kokoa olemassa olevilla työkaluilla.
+3. Sovellus etsii kuvasta kaavioruudukot, rivi- ja sarakenumerot sekä kavenninmerkin V, näyttää yhteisen väripaletin ja tallentaa ruudukot selaimeen. Tyhjät ruudut näkyvät aukkoina ilman täyttöä ja ilman ruudun reunoja. Muita kirjaimia ruutuihin ei tunnisteta.
 4. Valitse paletista väri ja vaihda se. Muutos päivittyy kaikkiin paidan ruudukoihin.
 5. Yhdistä paletin värejä: valitse vähintään kaksi väriä ja säilytettävä väri. Kaikki valitut ruudut vaihtuvat samaan väriin.
-6. Jos tunnistus meni väärin, maalaa yksittäisiä ruutuja paletin värillä, tyhjennä ruudun väri kokonaan tai lisää tai poista V. Tyhjä ruutu piirtyy reunuksena, ei valkoisena täyttönä.
+6. Jos tunnistus meni väärin tai kuvio aloitettiin tyhjänä, maalaa yksittäisiä ruutuja paletin tai maalausvärin värillä, tyhjennä ruutu kokonaan tai lisää tai poista V. Tyhjennetty ruutu katoaa: ei täyttöä eikä ruudun reunoja. Viereiset värilliset ruudut pitävät omat reunansa.
 7. Lisää rivi tai sarake kopioimalla valittu viereinen, tai poista rivi tai sarake. Muokkauksen jälkeen rivit numeroidaan alhaalta 1:stä ylöspäin ja sarakkeet oikealta vasemmalle 1:stä, ilman aukkoja.
 8. Sarakkeet näytetään ja tulostetaan aina oikealta vasemmalle: oikeanpuoleisin sarake on 1.
 9. Pienennä ruudukko, jotta yhteinen paletti pysyy helpommin näkyvissä. Otsikko ja painikkeet jäävät näkyviin, ja ruudukon voi laajentaa takaisin. Pienennys tallentuu paidan mukana.
-10. Lataa paidan ruudukot PDF:nä tulostusta varten. Jokainen ruudukko on omalla sivullaan väreineen, tyhjine ruutuineen, merkkeineen ja numerointeineen.
+10. Valitse, missä kuvio kiertää paidassa: kaulus, rinta, maha, helma ja/tai hihan suu. Paidan kuva piirtyy nykyisillä väreillä ja ruudukoilla, ja se päivittyy kun muokkaat niitä. Valinnat tallentuvat paidan mukana.
+11. Lataa PDF tulostusta varten. Ensimmäisellä sivulla on paidan kuva. Sen jälkeen jokainen ruudukko on omalla sivullaan väreineen, aukkokohtineen, merkkeineen ja numerointeineen.
 
-Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa. Pienennys ja numerointi kuuluvat samaan tallennukseen.
+Alkuperäisiä valokuvia ei tallenneta. Tiedot säilyvät `localStorage`-tallennuksessa. Pienennys, numerointi ja kuvion paikat kuuluvat samaan tallennukseen.
 
 HEIC-kuvat eivät aukea kaikissa selaimissa. Käytä silloin JPG- tai PNG-kuvaa.
 

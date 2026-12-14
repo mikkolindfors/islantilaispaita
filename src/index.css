@@ -205,6 +205,7 @@ button.ghost {
 .tools, .merge-box, .paint-box { margin-top: 12px; }
 .merge-box, .paint-box { align-items: center; }
 .merge-box label { min-width: 160px; flex: 0 1 220px; }
+.paint-color { min-width: 120px; flex: 0 1 140px; }
 
 .shape {
   margin-top: 14px;
@@ -265,6 +266,27 @@ button.ghost {
 
 .grid-canvas.painting { cursor: crosshair; }
 
+.preview-card { display: grid; gap: 12px; }
+.preview-card .hint { margin: 0; }
+.placements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.preview-fit {
+  display: flex;
+  justify-content: center;
+}
+.sweater-preview {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  border-radius: 16px;
+  background: #eef3f4;
+  border: 1px solid #d5e2e6;
+}
+
 .sr {
   position: absolute;
   width: 1px;
@@ -280,5 +302,7 @@ button.ghost {
   .note { text-align: left; max-width: none; }
   .sweater-list a { flex-direction: column; }
   .actions button, .create button, .recolor button, .tools button, .merge-box button, .paint-box button, .shape-row button, .grids-head button, .grid-actions button { width: 100%; }
+  .grids-head .grid-actions { width: 100%; }
+  .placements button { width: auto; flex: 1 1 140px; }
   .grid-actions { width: 100%; }
 }
