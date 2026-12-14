@@ -16,6 +16,7 @@ import {
   type Side,
 } from './lib/gridEdit'
 import { downloadSweaterPdf } from './lib/pdf'
+import { PdfImportError, sweaterFromPdfBytes } from './lib/pdfPayload'
 import {
   DEFAULT_STITCHES_AROUND,
   assignedPlacements,
@@ -51,8 +52,11 @@ export default function App() {
   const [paintOn, setPaintOn] = useState(false)
   const [paint, setPaint] = useState<Paint | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
+  const [importBusy, setImportBusy] = useState(false)
+  const [newColor, setNewColor] = useState('#c45c26')
   const fileRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
+  const pdfImportRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const onHash = () => {
@@ -72,7 +76,7 @@ export default function App() {
 
   const palette = useMemo(() => {
     if (!current) return []
-    return paletteFromCells(current.grids.flatMap((g) => filledCells(g)))
+    return paletteForSweater(current)
   }, [current])
 
   const mainColor = current ? yarnFromSweater(current) : '#c9bba8'
@@ -107,6 +111,25 @@ export default function App() {
   function removeSweater(id: string) {
     persist(sweaters.filter((s) => s.id !== id))
     window.location.hash = '#/'
+  }
+
+  async function importPdf(fileList: FileList | null) {
+    const file = fileList?.[0]
+    if (!file) return
+    setImportBusy(true)
+    setMessage('Luetaan PDF:ää…')
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const sweater = sweaterFromPdfBytes(bytes)
+      persist((prev) => [sweater, ...prev])
+      setMessage(`Tuotiin paita ${sweater.name}.`)
+      window.location.hash = `#/paita/${sweater.id}`
+    } catch (error) {
+      const text = error instanceof PdfImportError || error instanceof Error ? error.message : ''
+      setMessage(text || 'PDF:n tuonti epäonnistui.')
+    }
+    setImportBusy(false)
+    if (pdfImportRef.current) pdfImportRef.current.value = ''
   }
 
   function addBlankPattern() {
@@ -211,6 +234,7 @@ export default function App() {
           ? touch({
               ...sweater,
               ...(normalizeMainColor(sweater.mainColor) === from ? { mainColor: to } : {}),
+              extraColors: remapExtraColors(sweater.extraColors, (hex) => (hex === from ? to : hex)),
               grids: sweater.grids.map((grid) => ({
                 ...grid,
                 cells: grid.cells.map((cell, i) =>
@@ -243,6 +267,7 @@ export default function App() {
           ? touch({
               ...sweater,
               grids: mergeColors(sweater.grids, mergeSet, keep),
+              extraColors: remapExtraColors(sweater.extraColors, (hex) => (mergeSetLower.includes(hex) ? keep : hex)),
               ...(sweater.mainColor && mergeSetLower.includes(sweater.mainColor.toLowerCase())
                 ? { mainColor: keep }
                 : {}),
@@ -368,7 +393,7 @@ export default function App() {
     setMessage('Luodaan PDF:ää…')
     try {
       await downloadSweaterPdf(current)
-      setMessage(`PDF ladattu: paidan kuva ja ${current.grids.length} ruudukkoa, kukin omalla sivullaan.`)
+      setMessage(`PDF ladattu: paidan kuva, ${current.grids.length} ruudukkoa ja paidan tiedot tuontia varten.`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'PDF:n luonti epäonnistui.')
     }
@@ -416,19 +441,37 @@ export default function App() {
           </section>
 
           <section className="card">
+            <h2>Tuo PDF</h2>
+            <p className="hint">
+              Avaa aiemmin tästä sovelluksesta ladattu PDF. Paita tallentuu tähän selaimeen uutena paitana, ruudukoineen,
+              väreineen, paikkoineen, pääväreineen ja ympärysmittoineen.
+            </p>
+            <div className="actions">
+              <button type="button" disabled={importBusy} onClick={() => pdfImportRef.current?.click()}>
+                {importBusy ? 'Tuodaan PDF:ää…' : 'Valitse PDF'}
+              </button>
+            </div>
+            <input
+              ref={pdfImportRef}
+              className="sr"
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={(e) => void importPdf(e.target.files)}
+            />
+          </section>
+
+          <section className="card">
             <h2>Omat paidat</h2>
             {sweaters.length === 0 ? (
-              <p className="empty">Ei vielä paitoja. Luo ensimmäinen yllä.</p>
+              <p className="empty">Ei vielä paitoja. Luo ensimmäinen yllä tai tuo PDF.</p>
             ) : (
-              <ul className="sweater-list">
+              <ul className="sweater-grid">
                 {sweaters.map((sweater) => (
                   <li key={sweater.id}>
-                    <a href={`#/paita/${sweater.id}`}>
+                    <a className="sweater-tile" href={`#/paita/${sweater.id}`}>
+                      <SweaterPreview sweater={sweater} compact />
                       <strong>{sweater.name}</strong>
-                      <span>
-                        {sweater.grids.length} ruudukkoa · {paletteFromCells(sweater.grids.flatMap((g) => filledCells(g))).length}{' '}
-                        väriä
-                      </span>
+                      <span>{sweater.grids.length} {sweater.grids.length === 1 ? 'ruudukko' : 'ruudukkoa'}</span>
                     </a>
                   </li>
                 ))}
@@ -487,8 +530,42 @@ export default function App() {
 
           <section className="card">
             <h2>Yhteinen paletti</h2>
+            <div className="add-color">
+              <label>
+                Lisää väri palettiin
+                <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!current) return
+                  const hex = newColor.toLowerCase()
+                  const already = palette.some((entry) => entry.hex === hex)
+                  persist(
+                    sweaters.map((sweater) =>
+                      sweater.id === current.id
+                        ? touch({
+                            ...sweater,
+                            extraColors: already
+                              ? sweater.extraColors
+                              : [...(sweater.extraColors ?? []).filter((item) => item !== hex), hex],
+                          })
+                        : sweater,
+                    ),
+                  )
+                  setSelected(hex)
+                  setReplacement(hex)
+                  setPaint({ kind: 'color', hex })
+                  if (!paintOn) setPaintOn(true)
+                  setMergeOn(false)
+                  setMessage(already ? `Väri ${hex} on jo paletissa. Voit maalata sillä.` : `Lisättiin väri ${hex} palettiin.`)
+                }}
+              >
+                Lisää palettiin
+              </button>
+            </div>
             {palette.length === 0 ? (
-              <p className="empty">Paletti syntyy, kun ruudukoissa on värejä. Tyhjään kuvioon voit valita maalausvärin maalauslaatikosta. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
+              <p className="empty">Paletti syntyy, kun ruudukoissa on värejä tai lisäät värin yllä. Tyhjään kuvioon voit myös maalata maalausvärillä. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
             ) : (
               <>
                 <div className="palette">
@@ -823,6 +900,29 @@ function filledCells(grid: Grid): string[] {
   return grid.cells.filter((_, i) => !grid.empty?.[i] && !grid.outside?.[i])
 }
 
+function paletteForSweater(sweater: Sweater): { hex: string; count: number }[] {
+  const fromCells = paletteFromCells(sweater.grids.flatMap((g) => filledCells(g)))
+  const seen = new Set(fromCells.map((entry) => entry.hex))
+  const extras = (sweater.extraColors ?? [])
+    .map((hex) => hex.toLowerCase())
+    .filter((hex) => {
+      if (seen.has(hex)) return false
+      seen.add(hex)
+      return true
+    })
+    .map((hex) => ({ hex, count: 0 }))
+  return [...fromCells, ...extras]
+}
+
+function remapExtraColors(colors: string[] | undefined, mapHex: (hex: string) => string): string[] {
+  const next: string[] = []
+  for (const color of colors ?? []) {
+    const hex = mapHex(color.toLowerCase())
+    if (hex && !next.includes(hex)) next.push(hex)
+  }
+  return next
+}
+
 function markCount(grid: Grid): number {
   return grid.marks?.filter((mark) => vOnlyMark(mark) === 'V').length ?? 0
 }
@@ -832,7 +932,7 @@ function placementLabel(placement: SweaterPlacement): string {
   return placement.charAt(0).toUpperCase() + placement.slice(1)
 }
 
-function SweaterPreview({ sweater }: { sweater: Sweater }) {
+function SweaterPreview({ sweater, compact = false }: { sweater: Sweater; compact?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -841,16 +941,17 @@ function SweaterPreview({ sweater }: { sweater: Sweater }) {
     drawSweaterPreview(canvas, sweater)
     const parent = canvas.parentElement
     const maxW = parent?.clientWidth || canvas.width
-    const scale = Math.min(1, maxW / PREVIEW_WIDTH, 520 / PREVIEW_HEIGHT)
+    const maxH = compact ? 220 : 520
+    const scale = Math.min(1, maxW / PREVIEW_WIDTH, maxH / PREVIEW_HEIGHT)
     canvas.style.width = `${Math.round(PREVIEW_WIDTH * scale)}px`
     canvas.style.height = `${Math.round(PREVIEW_HEIGHT * scale)}px`
-  }, [sweater])
+  }, [sweater, compact])
 
   return (
-    <div className="preview-fit">
+    <div className={compact ? 'preview-fit compact' : 'preview-fit'}>
       <canvas
         ref={ref}
-        className="sweater-preview"
+        className={compact ? 'sweater-preview compact' : 'sweater-preview'}
         aria-label={`${sweater.name}, paidan esikatselu`}
         width={PREVIEW_WIDTH}
         height={PREVIEW_HEIGHT}

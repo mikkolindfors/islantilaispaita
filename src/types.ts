@@ -38,6 +38,8 @@ export type Sweater = {
   mainColor?: string
   /** Stitch count around the sweater body. Default 240 when omitted. */
   stitchesAround?: number
+  /** Extra palette colors added by the user before they are painted into a grid. */
+  extraColors?: string[]
 }
 
 export type StoreData = {
