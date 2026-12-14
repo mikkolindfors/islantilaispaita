@@ -3,8 +3,10 @@ import {
   assignedPlacements,
   normalizeMainColor,
   normalizePlacementGrids,
-  normalizeStitchesAround,
+  normalizeStitchesBelly,
+  normalizeStitchesChest,
   normalizeStitchesCollar,
+  normalizeStitchesHem,
   normalizeStitchesSleeve,
 } from './storage'
 import type { Grid, Sweater, SweaterPlacement } from '../types'
@@ -133,7 +135,7 @@ function cuffBoxes(h: number): BandBox[] {
 
 function yokeBoxes(h: number): BandBox[] {
   return [
-    bodyBand(BODY.top + 28, h),
+    bodyBand(YOKE_TOP, h),
     { x: 132, y: 248, w: 86, h: Math.min(h, 56) },
     { x: PREVIEW_WIDTH - 218, y: 248, w: 86, h: Math.min(h, 56) },
   ]
@@ -207,11 +209,16 @@ function maxBandHeight(placement: SweaterPlacement): number {
   return 110
 }
 
+const YOKE_TOP = BODY.top + 28
+/** Belly band sits lower on the torso, closer to the hem. */
+const BELLY_Y = 590
+
 function drawPlacement(
   ctx: CanvasRenderingContext2D,
   placement: SweaterPlacement,
   motif: Motif,
   cell: number,
+  bandY: number,
 ) {
   const h = bandHeightFor(motif, cell, maxBandHeight(placement))
   const drawCell = h / Math.max(1, motif.rows.length)
@@ -220,11 +227,11 @@ function drawPlacement(
     return
   }
   if (placement === 'rinta') {
-    drawTiledBand(ctx, motif, bodyBand(318, h), Math.min(cell, drawCell))
+    drawTiledBand(ctx, motif, bodyBand(bandY, h), Math.min(cell, drawCell))
     return
   }
   if (placement === 'maha') {
-    drawTiledBand(ctx, motif, bodyBand(478, h), Math.min(cell, drawCell))
+    drawTiledBand(ctx, motif, bodyBand(BELLY_Y, h), Math.min(cell, drawCell))
     return
   }
   if (placement === 'helma') {
@@ -270,13 +277,21 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const ink = luminance(rgb) < 140 ? shade(yarn, -0.28) : shade(yarn, -0.42)
   const placementGrids = normalizePlacementGrids(sweater.placementGrids, sweater.grids, sweater.placements)
   const placements = assignedPlacements(placementGrids)
-  const stitchesAround = normalizeStitchesAround(sweater.stitchesAround)
+  const stitchesChest = normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround)
+  const stitchesBelly = normalizeStitchesBelly(sweater.stitchesBelly ?? sweater.stitchesAround)
+  const stitchesHem = normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround)
   const stitchesSleeve = normalizeStitchesSleeve(sweater.stitchesSleeve)
   const stitchesCollar = normalizeStitchesCollar(sweater.stitchesCollar)
   const body = bodyBand(0, 1)
-  const bodyCell = stitchSize(stitchesAround, body.w)
+  const chestCell = stitchSize(stitchesChest, body.w)
+  const bellyCell = stitchSize(stitchesBelly, body.w)
+  const hemCell = stitchSize(stitchesHem, body.w)
   const collarCell = stitchSize(stitchesCollar, body.w)
   const sleeveCell = stitchSize(stitchesSleeve, cuffBoxes(1)[0]?.w ?? 86)
+  const collarGrid = sweater.grids.find((item) => item.id === placementGrids.kaulus)
+  const collarMotif = collarGrid ? motifFromGrid(collarGrid, yarn) : null
+  const collarHeight = collarMotif ? bandHeightFor(collarMotif, collarCell, maxBandHeight('kaulus')) : 0
+  const chestY = YOKE_TOP + collarHeight
 
   ctx.fillStyle = '#eef3f4'
   ctx.fillRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT)
@@ -293,8 +308,17 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   for (const placement of placements) {
     const grid = sweater.grids.find((item) => item.id === placementGrids[placement])
     if (!grid) continue
-    const cell = placement === 'kaulus' ? collarCell : placement === 'hihan suu' ? sleeveCell : bodyCell
-    drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell)
+    const cell =
+      placement === 'kaulus'
+        ? collarCell
+        : placement === 'hihan suu'
+          ? sleeveCell
+          : placement === 'rinta'
+            ? chestCell
+            : placement === 'maha'
+              ? bellyCell
+              : hemCell
+    drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell, chestY)
   }
   ctx.restore()
 
@@ -323,7 +347,7 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   ctx.fillText(placeText, PREVIEW_WIDTH / 2, 70)
   ctx.font = '600 12px "Nunito Sans", sans-serif'
   ctx.fillText(
-    `${stitchesAround} ruutua paidan ympäri · ${stitchesSleeve} hihan suussa · ${stitchesCollar} kauluksessa`,
+    `Rinta ${stitchesChest} · Maha ${stitchesBelly} · Helma ${stitchesHem} · Kaulus ${stitchesCollar} · Hihan suu ${stitchesSleeve}`,
     PREVIEW_WIDTH / 2,
     90,
   )

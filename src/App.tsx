@@ -18,15 +18,19 @@ import {
 import { downloadSweaterPdf } from './lib/pdf'
 import { PdfImportError, sweaterFromPdfBytes } from './lib/pdfPayload'
 import {
-  DEFAULT_STITCHES_AROUND,
+  DEFAULT_STITCHES_BELLY,
+  DEFAULT_STITCHES_CHEST,
   DEFAULT_STITCHES_COLLAR,
+  DEFAULT_STITCHES_HEM,
   DEFAULT_STITCHES_SLEEVE,
   assignedPlacements,
   loadStore,
   normalizeMainColor,
   normalizePlacementGrids,
-  normalizeStitchesAround,
+  normalizeStitchesBelly,
+  normalizeStitchesChest,
   normalizeStitchesCollar,
+  normalizeStitchesHem,
   normalizeStitchesSleeve,
   saveStore,
   touch,
@@ -104,7 +108,9 @@ export default function App() {
       updatedAt: Date.now(),
       grids: [],
       placementGrids: {},
-      stitchesAround: DEFAULT_STITCHES_AROUND,
+      stitchesChest: DEFAULT_STITCHES_CHEST,
+      stitchesBelly: DEFAULT_STITCHES_BELLY,
+      stitchesHem: DEFAULT_STITCHES_HEM,
       stitchesSleeve: DEFAULT_STITCHES_SLEEVE,
       stitchesCollar: DEFAULT_STITCHES_COLLAR,
     }
@@ -370,7 +376,10 @@ export default function App() {
     )
   }
 
-  function setStitchField(field: 'stitchesAround' | 'stitchesSleeve' | 'stitchesCollar', value: string) {
+  function setStitchField(
+    field: 'stitchesChest' | 'stitchesBelly' | 'stitchesHem' | 'stitchesSleeve' | 'stitchesCollar',
+    value: string,
+  ) {
     if (!current) return
     const sweaterId = current.id
     const next =
@@ -378,7 +387,11 @@ export default function App() {
         ? normalizeStitchesSleeve(value)
         : field === 'stitchesCollar'
           ? normalizeStitchesCollar(value)
-          : normalizeStitchesAround(value)
+          : field === 'stitchesChest'
+            ? normalizeStitchesChest(value)
+            : field === 'stitchesBelly'
+              ? normalizeStitchesBelly(value)
+              : normalizeStitchesHem(value)
     persist((prev) =>
       prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, [field]: next }) : sweater)),
     )
@@ -709,42 +722,6 @@ export default function App() {
                 )}
               </div>
             </div>
-            <div className="stitch-counts">
-              <label className="stitches-around">
-                Ruutujen määrä paidan ympäri
-                <input
-                  type="number"
-                  min={20}
-                  max={800}
-                  step={1}
-                  value={normalizeStitchesAround(current.stitchesAround)}
-                  onChange={(e) => setStitchField('stitchesAround', e.target.value)}
-                />
-              </label>
-              <label className="stitches-around">
-                Ruutujen määrä hihan suussa
-                <input
-                  type="number"
-                  min={16}
-                  max={200}
-                  step={1}
-                  value={normalizeStitchesSleeve(current.stitchesSleeve)}
-                  onChange={(e) => setStitchField('stitchesSleeve', e.target.value)}
-                />
-              </label>
-              <label className="stitches-around">
-                Ruutujen määrä kauluksessa
-                <input
-                  type="number"
-                  min={20}
-                  max={400}
-                  step={1}
-                  value={normalizeStitchesCollar(current.stitchesCollar)}
-                  onChange={(e) => setStitchField('stitchesCollar', e.target.value)}
-                />
-              </label>
-            </div>
-            <p className="hint">Paidan ympärysmitta koskee helmaa, mahaa ja rintaa. Hihan suu ja kaulus käyttävät omia lukujaan.</p>
             {current.grids.length ? (
               <>
                 <div className="tools">
@@ -854,6 +831,7 @@ export default function App() {
                 <p className="hint">
                   Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
                   Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
+                  Anna kunkin kohdan ruutumäärä sen kuvion valinnan vieressä. Luvut määräävät, kuinka tiheästi kuvio kiertää paidassa.
                   Kuva päivittyy, kun värit, ruudukot, pääväri, ruutumäärät tai paikat muuttuvat.
                   Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
                 </p>
@@ -871,9 +849,21 @@ export default function App() {
               {SWEATER_PLACEMENTS.map((placement) => {
                 const assigned = normalizePlacementGrids(current.placementGrids, current.grids, current.placements)[placement] ?? ''
                 const name = `placement-${placement}`
+                const stitch = placementStitch(placement, current)
                 return (
                   <fieldset key={placement} className="placement-choice">
                     <legend>{placementLabel(placement)}</legend>
+                    <label className="placement-stitches">
+                      {stitch.label}
+                      <input
+                        type="number"
+                        min={stitch.min}
+                        max={stitch.max}
+                        step={1}
+                        value={stitch.value}
+                        onChange={(e) => setStitchField(stitch.field, e.target.value)}
+                      />
+                    </label>
                     <label className="radio">
                       <input
                         type="radio"
@@ -1017,6 +1007,57 @@ function markCount(grid: Grid): number {
 function placementLabel(placement: SweaterPlacement): string {
   if (placement === 'hihan suu') return 'Hihan suu'
   return placement.charAt(0).toUpperCase() + placement.slice(1)
+}
+
+type StitchField = 'stitchesChest' | 'stitchesBelly' | 'stitchesHem' | 'stitchesSleeve' | 'stitchesCollar'
+
+function placementStitch(
+  placement: SweaterPlacement,
+  sweater: Sweater,
+): { field: StitchField; label: string; min: number; max: number; value: number } {
+  if (placement === 'kaulus') {
+    return {
+      field: 'stitchesCollar',
+      label: 'Ruutujen määrä kauluksessa',
+      min: 20,
+      max: 400,
+      value: normalizeStitchesCollar(sweater.stitchesCollar),
+    }
+  }
+  if (placement === 'rinta') {
+    return {
+      field: 'stitchesChest',
+      label: 'Ruutujen määrä rinnassa',
+      min: 20,
+      max: 800,
+      value: normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround),
+    }
+  }
+  if (placement === 'maha') {
+    return {
+      field: 'stitchesBelly',
+      label: 'Ruutujen määrä mahassa',
+      min: 20,
+      max: 800,
+      value: normalizeStitchesBelly(sweater.stitchesBelly ?? sweater.stitchesAround),
+    }
+  }
+  if (placement === 'helma') {
+    return {
+      field: 'stitchesHem',
+      label: 'Ruutujen määrä helmassa',
+      min: 20,
+      max: 800,
+      value: normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround),
+    }
+  }
+  return {
+    field: 'stitchesSleeve',
+    label: 'Ruutujen määrä hihan suussa',
+    min: 16,
+    max: 200,
+    value: normalizeStitchesSleeve(sweater.stitchesSleeve),
+  }
 }
 
 function SweaterPreview({
