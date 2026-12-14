@@ -23,6 +23,8 @@ import {
   DEFAULT_STITCHES_COLLAR,
   DEFAULT_STITCHES_HEM,
   DEFAULT_STITCHES_SLEEVE,
+  MAX_PLACEMENT_STITCHES,
+  MIN_PLACEMENT_STITCHES,
   assignedPlacements,
   loadStore,
   normalizeMainColor,
@@ -60,6 +62,7 @@ export default function App() {
   const [paintOn, setPaintOn] = useState(false)
   const [paint, setPaint] = useState<Paint | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
+  const [stitchDraft, setStitchDraft] = useState<Partial<Record<StitchField, string>>>({})
   const [importBusy, setImportBusy] = useState(false)
   const [newColor, setNewColor] = useState('#c45c26')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -376,10 +379,7 @@ export default function App() {
     )
   }
 
-  function setStitchField(
-    field: 'stitchesChest' | 'stitchesBelly' | 'stitchesHem' | 'stitchesSleeve' | 'stitchesCollar',
-    value: string,
-  ) {
+  function setStitchField(field: StitchField, value: string) {
     if (!current) return
     const sweaterId = current.id
     const next =
@@ -860,8 +860,24 @@ export default function App() {
                         min={stitch.min}
                         max={stitch.max}
                         step={1}
-                        value={stitch.value}
-                        onChange={(e) => setStitchField(stitch.field, e.target.value)}
+                        value={stitchDraft[stitch.field] ?? String(stitch.value)}
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          setStitchDraft((prev) => ({ ...prev, [stitch.field]: raw }))
+                          const n = Number(raw)
+                          if (raw !== '' && Number.isFinite(n) && n >= stitch.min && n <= stitch.max) {
+                            setStitchField(stitch.field, raw)
+                          }
+                        }}
+                        onBlur={() => {
+                          const raw = stitchDraft[stitch.field]
+                          if (raw != null) setStitchField(stitch.field, raw === '' ? String(stitch.value) : raw)
+                          setStitchDraft((prev) => {
+                            const next = { ...prev }
+                            delete next[stitch.field]
+                            return next
+                          })
+                        }}
                       />
                     </label>
                     <label className="radio">
@@ -1019,8 +1035,8 @@ function placementStitch(
     return {
       field: 'stitchesCollar',
       label: 'Ruutujen määrä kauluksessa',
-      min: 20,
-      max: 400,
+      min: MIN_PLACEMENT_STITCHES,
+      max: MAX_PLACEMENT_STITCHES,
       value: normalizeStitchesCollar(sweater.stitchesCollar),
     }
   }
@@ -1028,8 +1044,8 @@ function placementStitch(
     return {
       field: 'stitchesChest',
       label: 'Ruutujen määrä rinnassa',
-      min: 20,
-      max: 800,
+      min: MIN_PLACEMENT_STITCHES,
+      max: MAX_PLACEMENT_STITCHES,
       value: normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround),
     }
   }
@@ -1037,8 +1053,8 @@ function placementStitch(
     return {
       field: 'stitchesBelly',
       label: 'Ruutujen määrä mahassa',
-      min: 20,
-      max: 800,
+      min: MIN_PLACEMENT_STITCHES,
+      max: MAX_PLACEMENT_STITCHES,
       value: normalizeStitchesBelly(sweater.stitchesBelly ?? sweater.stitchesAround),
     }
   }
@@ -1046,16 +1062,16 @@ function placementStitch(
     return {
       field: 'stitchesHem',
       label: 'Ruutujen määrä helmassa',
-      min: 20,
-      max: 800,
+      min: MIN_PLACEMENT_STITCHES,
+      max: MAX_PLACEMENT_STITCHES,
       value: normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround),
     }
   }
   return {
     field: 'stitchesSleeve',
     label: 'Ruutujen määrä hihan suussa',
-    min: 16,
-    max: 200,
+    min: MIN_PLACEMENT_STITCHES,
+    max: MAX_PLACEMENT_STITCHES,
     value: normalizeStitchesSleeve(sweater.stitchesSleeve),
   }
 }

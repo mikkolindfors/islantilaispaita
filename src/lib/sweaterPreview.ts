@@ -136,22 +136,23 @@ function cuffBoxes(h: number): BandBox[] {
 function yokeBoxes(h: number): BandBox[] {
   return [
     bodyBand(YOKE_TOP, h),
-    { x: 132, y: 248, w: 86, h: Math.min(h, 56) },
-    { x: PREVIEW_WIDTH - 218, y: 248, w: 86, h: Math.min(h, 56) },
+    { x: 132, y: YOKE_TOP, w: 86, h },
+    { x: PREVIEW_WIDTH - 218, y: YOKE_TOP, w: 86, h },
   ]
 }
 
 /**
  * Front of the sweater shows half the body circumference.
- * Chart width versus that stitch count sets cell size, repeats, and band height.
+ * Cell size comes only from this placement’s stitch count and band width.
+ * Motif column count versus that stitch count then sets how many repeats wrap.
  */
-function stitchSize(stitchesAround: number, bodyWidth: number): number {
+function stitchSize(stitchesAround: number, bandWidth: number): number {
   const frontStitches = Math.max(1, stitchesAround / 2)
-  return bodyWidth / frontStitches
+  return bandWidth / frontStitches
 }
 
-function bandHeightFor(motif: Motif, cell: number, cap: number): number {
-  return Math.min(cap, Math.max(cell, motif.rows.length * cell))
+function bandHeightFor(motif: Motif, cell: number): number {
+  return Math.max(cell, motif.rows.length * cell)
 }
 
 function drawTiledBand(ctx: CanvasRenderingContext2D, motif: Motif, box: BandBox, cell: number) {
@@ -202,16 +203,33 @@ function clipGarment(ctx: CanvasRenderingContext2D) {
   ctx.clip(garment)
 }
 
-function maxBandHeight(placement: SweaterPlacement): number {
-  if (placement === 'hihan suu') return 54
-  if (placement === 'helma') return 72
-  if (placement === 'kaulus') return 150
-  return 110
-}
-
 const YOKE_TOP = BODY.top + 28
 /** Belly band sits lower on the torso, closer to the hem. */
 const BELLY_Y = 590
+const BAND_GAP = 10
+
+function placementCell(placement: SweaterPlacement, stitches: number, bodyWidth: number, cuffWidth: number): number {
+  return stitchSize(stitches, placement === 'hihan suu' ? cuffWidth : bodyWidth)
+}
+
+function placementMotif(
+  sweater: Sweater,
+  placementGrids: Partial<Record<SweaterPlacement, string>>,
+  placement: SweaterPlacement,
+  yarn: string,
+): Motif | null {
+  const grid = sweater.grids.find((item) => item.id === placementGrids[placement])
+  return grid ? motifFromGrid(grid, yarn) : null
+}
+
+function bellyBandY(upperBottom: number, bellyHeight: number, hemTop: number | null): number {
+  let y = Math.max(BELLY_Y, upperBottom + BAND_GAP)
+  if (hemTop != null) {
+    const maxY = hemTop - BAND_GAP - bellyHeight
+    if (y > maxY) y = Math.max(upperBottom + BAND_GAP, maxY)
+  }
+  return y
+}
 
 function drawPlacement(
   ctx: CanvasRenderingContext2D,
@@ -220,25 +238,16 @@ function drawPlacement(
   cell: number,
   bandY: number,
 ) {
-  const h = bandHeightFor(motif, cell, maxBandHeight(placement))
-  const drawCell = h / Math.max(1, motif.rows.length)
+  const h = bandHeightFor(motif, cell)
   if (placement === 'kaulus') {
-    for (const box of yokeBoxes(h)) drawTiledBand(ctx, motif, box, Math.min(cell, drawCell))
+    for (const box of yokeBoxes(h)) drawTiledBand(ctx, motif, box, cell)
     return
   }
-  if (placement === 'rinta') {
-    drawTiledBand(ctx, motif, bodyBand(bandY, h), Math.min(cell, drawCell))
+  if (placement === 'rinta' || placement === 'maha' || placement === 'helma') {
+    drawTiledBand(ctx, motif, bodyBand(bandY, h), cell)
     return
   }
-  if (placement === 'maha') {
-    drawTiledBand(ctx, motif, bodyBand(BELLY_Y, h), Math.min(cell, drawCell))
-    return
-  }
-  if (placement === 'helma') {
-    drawTiledBand(ctx, motif, bodyBand(BODY.bottom - h, h), Math.min(cell, drawCell))
-    return
-  }
-  for (const box of cuffBoxes(h)) drawTiledBand(ctx, motif, box, Math.min(cell, drawCell))
+  for (const box of cuffBoxes(h)) drawTiledBand(ctx, motif, box, cell)
 }
 
 function outlineGarment(ctx: CanvasRenderingContext2D, ink: string) {
@@ -283,15 +292,24 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const stitchesSleeve = normalizeStitchesSleeve(sweater.stitchesSleeve)
   const stitchesCollar = normalizeStitchesCollar(sweater.stitchesCollar)
   const body = bodyBand(0, 1)
-  const chestCell = stitchSize(stitchesChest, body.w)
-  const bellyCell = stitchSize(stitchesBelly, body.w)
-  const hemCell = stitchSize(stitchesHem, body.w)
-  const collarCell = stitchSize(stitchesCollar, body.w)
-  const sleeveCell = stitchSize(stitchesSleeve, cuffBoxes(1)[0]?.w ?? 86)
-  const collarGrid = sweater.grids.find((item) => item.id === placementGrids.kaulus)
-  const collarMotif = collarGrid ? motifFromGrid(collarGrid, yarn) : null
-  const collarHeight = collarMotif ? bandHeightFor(collarMotif, collarCell, maxBandHeight('kaulus')) : 0
+  const cuffWidth = cuffBoxes(1)[0]?.w ?? 86
+  const chestCell = placementCell('rinta', stitchesChest, body.w, cuffWidth)
+  const bellyCell = placementCell('maha', stitchesBelly, body.w, cuffWidth)
+  const hemCell = placementCell('helma', stitchesHem, body.w, cuffWidth)
+  const collarCell = placementCell('kaulus', stitchesCollar, body.w, cuffWidth)
+  const sleeveCell = placementCell('hihan suu', stitchesSleeve, body.w, cuffWidth)
+  const collarMotif = placementMotif(sweater, placementGrids, 'kaulus', yarn)
+  const chestMotif = placementMotif(sweater, placementGrids, 'rinta', yarn)
+  const bellyMotif = placementMotif(sweater, placementGrids, 'maha', yarn)
+  const hemMotif = placementMotif(sweater, placementGrids, 'helma', yarn)
+  const collarHeight = collarMotif ? bandHeightFor(collarMotif, collarCell) : 0
+  const chestHeight = chestMotif ? bandHeightFor(chestMotif, chestCell) : 0
+  const bellyHeight = bellyMotif ? bandHeightFor(bellyMotif, bellyCell) : 0
+  const hemHeight = hemMotif ? bandHeightFor(hemMotif, hemCell) : 0
   const chestY = YOKE_TOP + collarHeight
+  const upperBottom = chestY + chestHeight
+  const hemY = BODY.bottom - hemHeight
+  const bellyY = bellyBandY(upperBottom, bellyHeight, hemMotif ? hemY : null)
 
   ctx.fillStyle = '#eef3f4'
   ctx.fillRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT)
@@ -318,7 +336,9 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
             : placement === 'maha'
               ? bellyCell
               : hemCell
-    drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell, chestY)
+    const bandY =
+      placement === 'rinta' ? chestY : placement === 'maha' ? bellyY : placement === 'helma' ? hemY : YOKE_TOP
+    drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell, bandY)
   }
   ctx.restore()
 
