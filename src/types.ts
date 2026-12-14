@@ -50,7 +50,7 @@ export type Sweater = {
   stitchesCollar?: number
   /** Extra palette colors added by the user before they are painted into a grid. */
   extraColors?: string[]
-  /** When true, the sweater preview is shown compact. */
+  /** When true, the Paidan kuva section is collapsed: placements and preview hidden. */
   previewCollapsed?: boolean
 }
 
