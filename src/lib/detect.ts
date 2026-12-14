@@ -71,14 +71,14 @@ export function detectCharts(image: ImageData): DetectResult {
 
   for (const box of boxes) {
     const grid = extractGrid(data, w, h, hor, ver, box)
-    if (grid && grid.cols >= 3 && grid.rows >= 3) grids.push(grid)
+    if (grid && grid.cols >= 3 && grid.rows >= 3) grids.push(trimOutsideMargins(grid))
   }
 
   if (grids.length === 0) {
     warnings.push('Kuvasta ei löytynyt ruudukkoa. Kokeile suorempaa ja tarkempaa kuvaa kaavioista.')
   }
 
-  return { grids: trimSharedRows(grids), warnings }
+  return { grids: trimSharedRows(grids.filter((grid) => grid.cols >= 3 && grid.rows >= 3)), warnings }
 }
 
 function toGray(data: Uint8ClampedArray, w: number, h: number): Float32Array {
@@ -165,6 +165,10 @@ function dilate(src: Uint8Array, w: number, h: number, kw: number, kh: number): 
   return out
 }
 
+function periodHi(span: number): number {
+  return Math.max(36, Math.min(96, Math.round(span / 4.2)))
+}
+
 function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: number, h: number): Box[] {
   const inter = new Uint8Array(w * h)
   const horD = dilate(hor, w, h, 3, 3)
@@ -177,7 +181,11 @@ function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: num
   const closed = dilate(erode(dilate(mask, w, h, 13, 13), w, h, 13, 13), w, h, 5, 5)
 
   const comps = components(closed, w, h)
-  const merged = mergeNearby(mergeOverlapping(comps))
+  const full = { x: 0, y: 0, w, h, px: 12, py: 12 }
+  const roughX = estimatePeriod(project(ver, w, full, 'x'), 6, periodHi(w))
+  const roughY = estimatePeriod(project(hor, w, full, 'y'), 6, periodHi(h))
+  const rough = Math.max(roughX?.period ?? 0, roughY?.period ?? 0)
+  const merged = mergeNearby(mergeOverlapping(comps), rough)
   const scored: Box[] = []
   for (const c of merged) {
     if (c.w < 40 || c.h < 40 || c.w * c.h < 2000) continue
@@ -187,13 +195,13 @@ function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: num
     const x2 = Math.min(w, c.x + c.w + pad)
     const y2 = Math.min(h, c.y + c.h + pad)
     const box = { x, y, w: x2 - x, h: y2 - y, px: 12, py: 12 }
-    const px = estimatePeriod(project(ver, w, box, 'x'), 6, 36)
-    const py = estimatePeriod(project(hor, w, box, 'y'), 6, 36)
+    const px = estimatePeriod(project(ver, w, box, 'x'), 6, periodHi(Math.max(box.w, box.h)))
+    const py = estimatePeriod(project(hor, w, box, 'y'), 6, periodHi(Math.max(box.w, box.h)))
     if (!px || !py) continue
     if (px.score < 0.12 || py.score < 0.12) continue
     const line = lineFraction(hor, ver, w, box)
     if (line < 0.012) continue
-    scored.push({ ...box, px: px.period, py: py.period })
+    scored.push(tightenBox({ ...box, px: px.period, py: py.period }, hor, ver, w))
   }
 
   const split: Box[] = []
@@ -205,8 +213,8 @@ function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: num
 }
 
 function refreshPeriod(box: Box, hor: Uint8Array, ver: Uint8Array, w: number): Box {
-  const px = estimatePeriod(project(ver, w, box, 'x'), 6, 36)
-  const py = estimatePeriod(project(hor, w, box, 'y'), 6, 36)
+  const px = estimatePeriod(project(ver, w, box, 'x'), 6, periodHi(Math.max(box.w, box.h)))
+  const py = estimatePeriod(project(hor, w, box, 'y'), 6, periodHi(Math.max(box.w, box.h)))
   return {
     ...box,
     px: px?.period ?? box.px,
@@ -214,7 +222,8 @@ function refreshPeriod(box: Box, hor: Uint8Array, ver: Uint8Array, w: number): B
   }
 }
 
-function mergeNearby(boxes: Comp[]): Comp[] {
+function mergeNearby(boxes: Comp[], roughPeriod = 0): Comp[] {
+  const gapLimit = Math.max(mergeGapLimit(boxes), roughPeriod ? Math.round(roughPeriod * 0.72) : 22)
   let current = boxes.map((b) => ({ ...b }))
   let changed = true
   while (changed) {
@@ -231,8 +240,8 @@ function mergeNearby(boxes: Comp[]): Comp[] {
         const gapY = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h))
         const xo = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
         const yo = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
-        const closeVertical = gapY <= 22 && xo > 0.45 * Math.min(a.w, b.w)
-        const closeHorizontal = gapX <= 22 && yo > 0.45 * Math.min(a.h, b.h)
+        const closeVertical = gapY <= gapLimit && xo > 0.45 * Math.min(a.w, b.w)
+        const closeHorizontal = gapX <= gapLimit && yo > 0.45 * Math.min(a.h, b.h)
         if (!closeVertical && !closeHorizontal) continue
         const x = Math.min(a.x, b.x)
         const y = Math.min(a.y, b.y)
@@ -246,6 +255,45 @@ function mergeNearby(boxes: Comp[]): Comp[] {
     current = next
   }
   return current
+}
+
+function tightenBox(box: Box, hor: Uint8Array, ver: Uint8Array, imgW: number): Box {
+  const cols = project(ver, imgW, box, 'x')
+  const rows = project(hor, imgW, box, 'y')
+  const trim = (sig: Float32Array, minKeep: number) => {
+    const thr = Math.max(1.2, percentile(sig, 0.42) * 0.55)
+    let a = 0
+    let b = sig.length - 1
+    while (a < b - minKeep && sig[a] < thr) a++
+    while (b > a + minKeep && sig[b] < thr) b--
+    return [a, b] as const
+  }
+  const [x0, x1] = trim(cols, Math.max(24, Math.round(box.px * 2.4)))
+  const [y0, y1] = trim(rows, Math.max(24, Math.round(box.py * 2.4)))
+  if (x1 - x0 < 28 || y1 - y0 < 28) return box
+  return { ...box, x: box.x + x0, y: box.y + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+}
+
+function mergeGapLimit(boxes: Comp[]): number {
+  if (boxes.length < 3) return 22
+  const nn: number[] = []
+  for (let i = 0; i < boxes.length; i++) {
+    const ax = boxes[i].x + boxes[i].w / 2
+    const ay = boxes[i].y + boxes[i].h / 2
+    let best = Infinity
+    for (let j = 0; j < boxes.length; j++) {
+      if (i === j) continue
+      const bx = boxes[j].x + boxes[j].w / 2
+      const by = boxes[j].y + boxes[j].h / 2
+      const d = Math.hypot(ax - bx, ay - by)
+      if (d < best) best = d
+    }
+    if (Number.isFinite(best) && best < 160) nn.push(best)
+  }
+  if (!nn.length) return 22
+  nn.sort((a, b) => a - b)
+  const med = nn[Math.floor(nn.length / 2)]
+  return Math.max(22, Math.min(64, Math.round(med * 0.62)))
 }
 
 function normalizePeriods(boxes: Box[]): Box[] {
@@ -596,7 +644,7 @@ function extractGrid(
     paper,
   )
   if (gutted.cols < 3 || gutted.rows < 3) return null
-  const clustered = clusterColors(gutted.samples, 40)
+  const clustered = compactPalette(clusterColors(gutted.samples, 34), gutted.samples)
   const cells = clustered.indexOf.map((idx) => rgbToHex(clustered.colors[idx] ?? gutted.samples[0]))
   const annotated = annotateGrid(
     data,
@@ -672,11 +720,23 @@ function dropNumberGutters(
         if (!isEmptyFill(cells[r * width + c], paper)) colored++
       }
     }
+    let digitish = 0
+    let light = 0
+    for (let r = 0; r < height; r++) {
+      const c = atStart ? 0 : width - 1
+      const sample = cells[r * width + c]
+      if (chromaOf(sample) < 28 && luminance(sample) > 150) light++
+      if (paperInkLooksLikeDigit(data, imgW, Math.round(box.x + linesX[c] + 1), Math.round(box.y + linesY[r] + 1), Math.round(box.x + linesX[c + 1] - 1), Math.round(box.y + linesY[r + 1] - 1), paper)) {
+        digitish++
+      }
+    }
     const numberStrip =
-      paperish >= Math.ceil(height * 0.75) &&
-      meanCov < 0.56 &&
-      meanCov < neighborCov * 0.72 &&
-      colored >= Math.max(3, Math.ceil(height * (width - 1) * 0.25))
+      (paperish >= Math.ceil(height * 0.75) &&
+        meanCov < 0.56 &&
+        meanCov < neighborCov * 0.72 &&
+        colored >= Math.max(3, Math.ceil(height * (width - 1) * 0.25))) ||
+      (hits >= Math.max(3, Math.ceil(height * 0.45)) && paperish >= Math.ceil(height * 0.5)) ||
+      (digitish >= Math.max(3, Math.ceil(height * 0.45)) && light >= Math.ceil(height * 0.6))
     if (!numberStrip) {
       if (framed >= Math.ceil(height * 0.55)) return false
       if (hits < Math.max(2, Math.ceil(height * 0.4))) return false
@@ -707,9 +767,26 @@ function dropNumberGutters(
     }
     let cov = 0
     let paperish = 0
+    let digitish = 0
+    let light = 0
     for (let c = 0; c < width; c++) {
       cov += frameCoverage(hor, ver, imgW, box, linesX[c], linesX[c + 1], linesY[r], linesY[r + 1])
       if (isEmptyFill(cells[r * width + c], paper)) paperish++
+      const sample = cells[r * width + c]
+      if (chromaOf(sample) < 28 && luminance(sample) > 150) light++
+      if (
+        paperInkLooksLikeDigit(
+          data,
+          imgW,
+          Math.round(box.x + linesX[c] + 1),
+          Math.round(box.y + linesY[r] + 1),
+          Math.round(box.x + linesX[c + 1] - 1),
+          Math.round(box.y + linesY[r + 1] - 1),
+          paper,
+        )
+      ) {
+        digitish++
+      }
     }
     const meanCov = cov / width
     let neighborCov = 0
@@ -726,10 +803,12 @@ function dropNumberGutters(
       }
     }
     const numberStrip =
-      paperish >= Math.ceil(width * 0.75) &&
-      meanCov < 0.5 &&
-      meanCov < neighborCov * 0.72 &&
-      colored >= Math.max(3, Math.ceil((height - 1) * width * 0.25))
+      (paperish >= Math.ceil(width * 0.75) &&
+        meanCov < 0.5 &&
+        meanCov < neighborCov * 0.72 &&
+        colored >= Math.max(3, Math.ceil((height - 1) * width * 0.25))) ||
+      (hits >= Math.max(3, Math.ceil(width * 0.4)) && paperish >= Math.ceil(width * 0.45)) ||
+      (digitish >= Math.max(3, Math.ceil(width * 0.4)) && light >= Math.ceil(width * 0.55))
     if (!numberStrip) {
       if (framed >= Math.ceil(width * 0.55)) return false
       if (hits < Math.max(2, Math.ceil(width * 0.4))) return false
@@ -870,7 +949,7 @@ function alignedLines(sig: Float32Array, period: number, length: number): number
   let lines = linePositions(sig, period)
   const cols = Math.max(1, lines.length - 1)
   const expected = Math.max(1, Math.round(length / Math.max(period, 1)))
-  if (period * 2 <= 36 && cols >= expected * 1.45) {
+  if (period * 2 <= 96 && cols >= expected * 1.45) {
     const wider = linePositions(sig, period * 2)
     if (wider.length >= 4 && wider.length < lines.length) lines = wider
   }
@@ -1046,17 +1125,31 @@ function annotateGrid(
   const empty = classifyEmpty(samples, cells, paper)
   const outside = new Array<boolean>(cols * rows)
   const marks = new Array<string>(cols * rows).fill('')
+  const coverageAt = new Array<number>(cols * rows)
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c
       const sample = samples[i] ?? paper
       const coverage = frameCoverage(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
+      coverageAt[i] = coverage
       if (coverage >= 0.08) empty[i] = false
       outside[i] = coverage < 0.035 && (empty[i] || isEmptyFill(sample, paper))
       if (outside[i]) empty[i] = true
       if (!outside[i]) {
         marks[i] = detectMark(data, imgW, imgH, box, vx[c], vx[c + 1], hy[r], hy[r + 1], sample)
+      }
+    }
+  }
+
+  markInteriorGaps(empty, outside, samples, paper, coverageAt, cols, rows)
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      if (outside[i]) {
+        empty[i] = true
+        marks[i] = ''
       }
     }
   }
@@ -1191,29 +1284,40 @@ function detectMark(
   const h = y2 - y1 + 1
   if (w < 4 || h < 4) return ''
   const fillLum = luminance(fill)
-  const bits = new Uint8Array(w * h)
-  let ink = 0
+  const lums: number[] = []
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const p = ((y1 + y) * imgW + (x1 + x)) * 4
-      const lum = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2]
-      const marked = fillLum > 140 ? lum < fillLum - 38 : lum > fillLum + 38
-      if (marked) {
-        bits[y * w + x] = 1
-        ink++
-      }
+      lums.push(0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2])
+    }
+  }
+  const mid = median(lums)
+  const lo = percentileNum(lums, 0.12)
+  const hi = percentileNum(lums, 0.88)
+  const span = Math.max(12, hi - lo)
+  const bits = new Uint8Array(w * h)
+  let ink = 0
+  for (let i = 0; i < lums.length; i++) {
+    const lum = lums[i]
+    const marked =
+      fillLum > 140
+        ? lum < mid - Math.max(22, span * 0.28)
+        : lum < lo + span * 0.28 || lum > hi - span * 0.12
+    if (marked) {
+      bits[i] = 1
+      ink++
     }
   }
   const frac = ink / (w * h)
-  if (frac < 0.025 || frac > 0.38) return ''
+  if (frac < 0.022 || frac > 0.4) return ''
   const bounds = inkBounds(bits, w, h)
   if (!bounds || bounds.h < 3 || bounds.w < 3) return ''
-  if (bounds.h < h * 0.28 || bounds.w < w * 0.18) return ''
+  if (bounds.h < h * 0.26 || bounds.w < w * 0.16) return ''
   const crop = cropBits(bits, w, bounds)
   const templates = glyphsFor(['V', 'v'])
   const hit = matchGlyph(crop.bits, crop.w, crop.h, templates)
-  if (!hit || hit.score < 0.42 || frac > 0.34) return ''
-  if (bounds.w > w * 0.72 || bounds.h > h * 0.8) return ''
+  if (!hit || hit.score < 0.38 || frac > 0.34) return ''
+  if (bounds.w > w * 0.76 || bounds.h > h * 0.82) return ''
   if (hit.text.toUpperCase() === 'V') return 'V'
   return ''
 }
@@ -1489,6 +1593,158 @@ function repairSequence(labels: string[], count: number): string[] | null {
   const maxLabel = Math.max(...out.map((v) => Number(v)))
   if (bestHits < Math.ceil(count * 0.5) && !out.includes('1') && maxLabel <= count + 2) return null
   return out
+}
+
+function markInteriorGaps(
+  empty: boolean[],
+  outside: boolean[],
+  samples: Rgb[],
+  paper: Rgb,
+  coverageAt: number[],
+  cols: number,
+  rows: number,
+) {
+  for (let r = 0; r < rows; r++) {
+    let filled = 0
+    let gaps = 0
+    const gapCols: number[] = []
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      const sample = samples[i] ?? paper
+      const left = c > 0 ? (samples[i - 1] ?? paper) : sample
+      const right = c + 1 < cols ? (samples[i + 1] ?? paper) : sample
+      const paperish = isEmptyFill(sample, paper) || (chromaOf(sample) < 28 && luminance(sample) > luminance(paper) - 22)
+      const lighterThanNeighbors =
+        chromaOf(sample) < 32 &&
+        luminance(sample) > 165 &&
+        (luminance(sample) > luminance(left) + 26 || luminance(sample) > luminance(right) + 26)
+      if ((paperish || lighterThanNeighbors) && (coverageAt[i] ?? 0) < 0.42) {
+        gaps++
+        gapCols.push(c)
+      } else filled++
+    }
+    if (filled < 2 || gaps < 1 || gaps > Math.ceil(cols * 0.45)) continue
+    for (const c of gapCols) {
+      const leftPaper = c === 0 || gapCols.includes(c - 1)
+      const rightPaper = c === cols - 1 || gapCols.includes(c + 1)
+      if (leftPaper && rightPaper) continue
+      const i = r * cols + c
+      outside[i] = true
+      empty[i] = true
+    }
+  }
+}
+
+function trimOutsideMargins(grid: DetectedGrid): DetectedGrid {
+  let top = 0
+  let bottom = grid.rows
+  const rowSparse = (r: number) => {
+    let sparse = 0
+    for (let c = 0; c < grid.cols; c++) {
+      const i = r * grid.cols + c
+      if (grid.outside[i] || grid.empty[i]) sparse++
+    }
+    return sparse >= Math.ceil(grid.cols * 0.72)
+  }
+  while (bottom - top > 3 && rowSparse(top)) top++
+  while (bottom - top > 3 && rowSparse(bottom - 1)) bottom--
+  let left = 0
+  let right = grid.cols
+  const colSparse = (c: number) => {
+    let sparse = 0
+    for (let r = top; r < bottom; r++) {
+      const i = r * grid.cols + c
+      if (grid.outside[i] || grid.empty[i]) sparse++
+    }
+    return sparse >= Math.ceil((bottom - top) * 0.72)
+  }
+  while (right - left > 3 && colSparse(left)) left++
+  while (right - left > 3 && colSparse(right - 1)) right--
+  if (top === 0 && bottom === grid.rows && left === 0 && right === grid.cols) return grid
+  const rows = bottom - top
+  const cols = right - left
+  const cells: string[] = []
+  const empty: boolean[] = []
+  const outside: boolean[] = []
+  const marks: string[] = []
+  for (let r = top; r < bottom; r++) {
+    for (let c = left; c < right; c++) {
+      const i = r * grid.cols + c
+      cells.push(grid.cells[i])
+      empty.push(grid.empty[i])
+      outside.push(grid.outside[i])
+      marks.push(grid.marks[i])
+    }
+  }
+  return {
+    cols,
+    rows,
+    cells,
+    empty,
+    outside,
+    marks,
+    rowLabels: grid.rowLabels.slice(top, bottom),
+    colLabels: grid.colLabels.slice(left, right),
+  }
+}
+
+function compactPalette(clustered: { colors: Rgb[]; indexOf: number[] }, samples: Rgb[]): { colors: Rgb[]; indexOf: number[] } {
+  const colors = clustered.colors.map((c) => ({ ...c }))
+  const indexOf = clustered.indexOf.slice()
+  const counts = () => {
+    const n = colors.map(() => 0)
+    for (const idx of indexOf) n[idx] = (n[idx] ?? 0) + 1
+    return n
+  }
+  let guard = 0
+  while (colors.length > 1 && guard++ < 20) {
+    const n = counts()
+    let bestI = -1
+    let bestJ = -1
+    let bestD = Infinity
+    for (let i = 0; i < colors.length; i++) {
+      for (let j = i + 1; j < colors.length; j++) {
+        const d = dist(colors[i], colors[j])
+        const rare = Math.min(n[i], n[j]) <= Math.max(2, Math.round(samples.length * 0.04))
+        const bothGrey = chromaOf(colors[i]) < 26 && chromaOf(colors[j]) < 26
+        const closeHue =
+          Math.abs(luminance(colors[i]) - luminance(colors[j])) < 24 &&
+          Math.abs(chromaOf(colors[i]) - chromaOf(colors[j])) < 20
+        const limit = colors.length > 6 ? 50 : bothGrey ? 44 : closeHue ? 42 : rare ? 32 : 26
+        if (d < bestD && d <= limit) {
+          bestD = d
+          bestI = i
+          bestJ = j
+        }
+      }
+    }
+    if (bestI < 0) break
+    const from = Math.max(bestI, bestJ)
+    const to = Math.min(bestI, bestJ)
+    for (let i = 0; i < indexOf.length; i++) {
+      if (indexOf[i] === from) indexOf[i] = to
+      else if (indexOf[i] > from) indexOf[i] -= 1
+    }
+    colors.splice(from, 1)
+    const sums = colors.map(() => ({ r: 0, g: 0, b: 0, n: 0 }))
+    for (let i = 0; i < samples.length; i++) {
+      const idx = indexOf[i] ?? 0
+      const sample = samples[i]
+      if (!sample || !sums[idx]) continue
+      sums[idx].r += sample.r
+      sums[idx].g += sample.g
+      sums[idx].b += sample.b
+      sums[idx].n += 1
+    }
+    for (let i = 0; i < colors.length; i++) {
+      if (!sums[i].n) continue
+      colors[i] = { r: sums[i].r / sums[i].n, g: sums[i].g / sums[i].n, b: sums[i].b / sums[i].n }
+    }
+  }
+  return {
+    colors: colors.map((c) => ({ r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b) })),
+    indexOf,
+  }
 }
 
 function trimSharedRows(grids: DetectedGrid[]): DetectedGrid[] {

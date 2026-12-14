@@ -29,6 +29,14 @@ npm install
 npm run dev
 ```
 
+Ruudukon tunnistusta voi ajaa mallikuville selaimessa:
+
+```bash
+npm run detect-samples -- /polku/kuviin
+```
+
+Komento tulostaa jokaisesta kuvasta löytyneiden ruudukoiden määrän, koot, paletin koot ja V-merkkien määrät. Se tarvitsee Chromen.
+
 Tuotantoversio:
 
 ```bash
