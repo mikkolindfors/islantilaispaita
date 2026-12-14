@@ -38,7 +38,8 @@ import {
   touch,
   uid,
 } from './lib/storage'
-import { PREVIEW_HEIGHT, PREVIEW_WIDTH, defaultMainColor, drawSweaterPreview, yarnFromSweater } from './lib/sweaterPreview'
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, drawSweaterPreview, yarnFromSweater } from './lib/sweaterPreview'
+import { SiteStats } from './SiteStats'
 import { SWEATER_PLACEMENTS, type Grid, type Sweater, type SweaterPlacement } from './types'
 
 function routeFromHash(): { page: 'list' } | { page: 'sweater'; id: string } {
@@ -467,24 +468,25 @@ export default function App() {
             <em>Kaavioiden digitointi</em>
           </span>
         </a>
-        <p className="note">Tiedot jäävät tähän selaimeen. Kuvia ei tallenneta.</p>
+        <div className="top-meta">
+          <SiteStats />
+          <p className="note">Tiedot tallentuvat tähän selaimeen. Alkuperäisiä kuvia ei tallenneta.</p>
+        </div>
       </header>
 
       {route.page === 'list' || !current ? (
         <main className="stack">
           <section className="card hero">
-            <h1>Tee kaavioista selkeä ruudukko</h1>
-            <p>
-              Nimeä paita, kuvaa tai lataa neulekaaviot, tai aloita tyhjä kuvio ja maalaa se itse. Jokaisesta ruudukosta saat oman digitaalisen version.
-              Rivinumerot, sarakenumerot ja kavennin V luetaan kuvasta. Samat värit näkyvät yhteisenä
-              palettina, ja värin voi vaihtaa kerralla. Värit voi yhdistää, ruutuja maalata, tyhjentää tai merkitä
-              V:llä, rivejä tai sarakkeita lisätä tai poistaa, ja ruudukot voi pienentää. Tyhjennetty ruutu katoaa
-              kaaviosta kokonaan. Paidan esikatselu näyttää kuvion valituissa kohdissa. Sarakkeet numeroidaan oikealta
-              vasemmalle.
+            <p className="lead">
+              Tässä työkalussa muunnat islantilaispaidan neulekaaviot digitoiduiksi ruudukoiksi. Luo paita, lataa
+              kaaviokuvat tai aloita tyhjä kuvio. Sovellus jakaa kuvat ruudukoiksi, kerää värit yhteiseen palettiin
+              ja näyttää paidan kuvan valituista kuvioista. Voit vaihtaa värejä, maalata ruutuja ja tallentaa työn
+              tähän selaimeen.
             </p>
+            <h2>Luo uusi paita</h2>
             <form className="create" onSubmit={createSweater}>
               <label>
-                Paidalle nimi
+                Paidan nimi
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -500,8 +502,8 @@ export default function App() {
           <section className="card">
             <h2>Tuo PDF</h2>
             <p className="hint">
-              Avaa aiemmin tästä sovelluksesta ladattu PDF. Paita tallentuu tähän selaimeen uutena paitana, ruudukoineen,
-              väreineen, paikkoineen, pääväreineen ja ympärysmittoineen.
+              Valitse aiemmin tästä sovelluksesta ladattu PDF. Paita tallentuu tähän selaimeen uutena paitana:
+              ruudukot, värit, paikat, pääväri ja ruutumäärät tulevat mukaan.
             </p>
             <div className="actions">
               <button type="button" disabled={importBusy} onClick={() => pdfImportRef.current?.click()}>
@@ -555,12 +557,18 @@ export default function App() {
                   }}
                 />
               </label>
-              <p>Lataa kaaviokuva tai aloita tyhjä kuvio ja maalaa se itse. Kuvasta etsitään erilliset kaavioruudukot.</p>
+              <p>Lataa kaaviokuvia tai luo tyhjä kuvio. Sovellus etsii kuvasta erilliset ruudukot. Paidan nimen voi vaihtaa milloin tahansa.</p>
             </div>
-            <button className="ghost" type="button" onClick={() => removeSweater(current.id)}>
-              Poista paita
-            </button>
+            <div className="detail-actions">
+              <button type="button" disabled={!current.grids.length || pdfBusy || busy} onClick={() => void downloadPdf()}>
+                {pdfBusy ? 'Luodaan PDF:ää…' : 'Lataa PDF'}
+              </button>
+              <button className="ghost" type="button" onClick={() => removeSweater(current.id)}>
+                Poista paita
+              </button>
+            </div>
           </section>
+          {message && !busy ? <p className="status page-status">{message}</p> : null}
 
           <section className="card">
             <h2>Kuvat</h2>
@@ -591,53 +599,56 @@ export default function App() {
               capture="environment"
               onChange={(e) => void addFiles(e.target.files)}
             />
-            <p className="hint">JPG ja PNG toimivat varmimmin. Jos HEIC ei aukea, muunna kuva JPG-muotoon.</p>
+            <p className="hint">JPG ja PNG toimivat varmimmin. HEIC ei aukea kaikissa selaimissa, joten muunna se tarvittaessa JPG-muotoon.</p>
             {busy ? <p className="status">Käsitellään kuvaa…</p> : null}
-            {message ? <p className="status">{message}</p> : null}
           </section>
 
           <section className="card">
             <h2>Yhteinen paletti</h2>
+            <p className="hint palette-intro">
+              Paletti kokoaa tämän paidan värit yhteen paikkaan. Valitse väri, vaihda se kaikissa ruudukoissa tai
+              lisää uusi väri maalausta varten. Yhdistä samankaltaiset värit tai maalaa ruutuja paletin vierestä.
+            </p>
             <div className="add-color">
-              <label>
-                Lisää väri palettiin
-                <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!current) return
-                  const hex = newColor.toLowerCase()
-                  const already = palette.some((entry) => entry.hex === hex)
-                  persist(
-                    sweaters.map((sweater) =>
-                      sweater.id === current.id
-                        ? touch({
-                            ...sweater,
-                            extraColors: already
-                              ? sweater.extraColors
-                              : [...(sweater.extraColors ?? []).filter((item) => item !== hex), hex],
-                          })
-                        : sweater,
-                    ),
-                  )
-                  setSelected(hex)
-                  setReplacement(hex)
-                  setPaint({ kind: 'color', hex })
-                  if (!paintOn) setPaintOn(true)
-                  setMergeOn(false)
-                  setMessage(already ? `Väri ${hex} on jo paletissa. Voit maalata sillä.` : `Lisättiin väri ${hex} palettiin.`)
-                }}
-              >
-                Lisää palettiin
-              </button>
+              <p className="control-label">Uusi palettiväri</p>
+              <div className="color-actions">
+                <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} aria-label="Uusi palettiväri" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!current) return
+                    const hex = newColor.toLowerCase()
+                    const already = palette.some((entry) => entry.hex === hex)
+                    persist(
+                      sweaters.map((sweater) =>
+                        sweater.id === current.id
+                          ? touch({
+                              ...sweater,
+                              extraColors: already
+                                ? sweater.extraColors
+                                : [...(sweater.extraColors ?? []).filter((item) => item !== hex), hex],
+                            })
+                          : sweater,
+                      ),
+                    )
+                    setSelected(hex)
+                    setReplacement(hex)
+                    setPaint({ kind: 'color', hex })
+                    if (!paintOn) setPaintOn(true)
+                    setMergeOn(false)
+                    setMessage(already ? `Väri ${hex} on jo paletissa. Voit maalata sillä.` : `Lisättiin väri ${hex} palettiin.`)
+                  }}
+                >
+                  Lisää palettiin
+                </button>
+              </div>
             </div>
             {palette.length === 0 && !current.grids.length ? (
-              <p className="empty">Paletti syntyy, kun ruudukoissa on värejä tai lisäät värin yllä. Tyhjään kuvioon voit myös maalata maalausvärillä. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
+              <p className="empty">Paletti syntyy, kun ruudukossa on värejä tai lisäät värin yllä. Tyhjään kuvioon voit maalata, tyhjentää ruutuja ja lisätä V-merkkejä, kun kuvio on luotu.</p>
             ) : (
               <div className="palette-row">
                 {palette.length === 0 ? (
-                  <p className="empty">Paletti syntyy, kun ruudukoissa on värejä tai lisäät värin yllä. Tyhjään kuvioon voit myös maalata maalausvärillä. Voit silti tyhjentää ruutuja ja lisätä V-merkkejä.</p>
+                  <p className="empty">Paletti syntyy, kun ruudukossa on värejä tai lisäät värin yllä. Voit silti maalata, tyhjentää ruutuja ja lisätä V-merkkejä.</p>
                 ) : (
                   <div className="palette">
                     {palette.map((entry) => {
@@ -713,29 +724,42 @@ export default function App() {
             )}
             {palette.length ? (
               <div className="recolor">
-                <label>
-                  Uusi väri
-                  <input
-                    type="color"
-                    value={replacement}
-                    onChange={(e) => setReplacement(e.target.value)}
-                    disabled={!selected || mergeOn}
-                  />
-                </label>
-                <button type="button" disabled={!selected || mergeOn} onClick={recolor}>
-                  Vaihda valittu väri
-                </button>
+                <p className="recolor-selected">
+                  {selected ? (
+                    <>
+                      Valittu väri <span className="hex-chip">{selected}</span>
+                    </>
+                  ) : (
+                    'Valitse ensin paletista vaihdettava väri.'
+                  )}
+                </p>
+                <div className="recolor-controls">
+                  <p className="control-label">Korvaava väri</p>
+                  <div className="color-actions">
+                    <input
+                      type="color"
+                      value={replacement}
+                      onChange={(e) => setReplacement(e.target.value)}
+                      disabled={!selected || mergeOn}
+                      aria-label="Korvaava väri"
+                    />
+                    <button type="button" disabled={!selected || mergeOn} onClick={recolor}>
+                      Vaihda valittu väri
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : null}
             <div className="main-color">
               <h3>Pääväri</h3>
               <p className="hint">
-                Kuviottomat paidan osat ja kuvion tyhjät ruudut täytetään päävärillä. Valitse väri paletista tai päävärin värivalitsimella.
+                Pääväri täyttää kuviottomat paidan osat ja kuvion tyhjät ruudut. Valitse väri paletin napeista tai
+                värivalitsimesta.
                 {mainColorStored
                   ? ''
                   : palette.length
-                    ? ' Kun väriä ei ole valittu, käytetään paletin vaaleinta väriä.'
-                    : ' Kun palettia ei vielä ole, käytetään neutraalia lankaväriä.'}
+                    ? ' Jos väriä ei ole valittu, käytetään paletin vaaleinta väriä.'
+                    : ' Jos palettia ei vielä ole, käytetään neutraalia lankaväriä.'}
               </p>
               <div className="main-color-row">
                 {palette.length ? (
@@ -757,35 +781,39 @@ export default function App() {
                     })}
                   </div>
                 ) : null}
-                <label className="main-picker">
-                  Pääväri
-                  <input
-                    type="color"
-                    value={mainColor}
-                    onChange={(e) => setMainColor(e.target.value)}
-                    aria-label="Paidan pääväri"
-                  />
-                </label>
-                <span className="main-hex">{mainColor}</span>
-                {mainColorStored ? (
-                  <button
-                    type="button"
-                    className="ghost"
-                    onClick={() => {
-                      if (!current) return
-                      const sweaterId = current.id
-                      persist((prev) =>
-                        prev.map((sweater) =>
-                          sweater.id === sweaterId ? touch({ ...sweater, mainColor: undefined }) : sweater,
-                        ),
-                      )
-                    }}
-                  >
-                    Palauta oletus
-                  </button>
-                ) : (
-                  <span className="hint">Oletus {defaultMainColor(current)}</span>
-                )}
+                <div className="main-color-controls">
+                  <label className="main-picker">
+                    Valitse väri
+                    <input
+                      type="color"
+                      value={mainColor}
+                      onChange={(e) => setMainColor(e.target.value)}
+                      aria-label="Paidan pääväri"
+                    />
+                  </label>
+                  <div className="main-color-meta">
+                    <span className="main-hex">{mainColor}</span>
+                    {mainColorStored ? (
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => {
+                          if (!current) return
+                          const sweaterId = current.id
+                          persist((prev) =>
+                            prev.map((sweater) =>
+                              sweater.id === sweaterId ? touch({ ...sweater, mainColor: undefined }) : sweater,
+                            ),
+                          )
+                        }}
+                      >
+                        Palauta oletus
+                      </button>
+                    ) : (
+                      <span className="main-default">Käytössä oletusväri</span>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </section>
@@ -796,11 +824,9 @@ export default function App() {
                 <h2>Paidan kuva</h2>
                 {current.previewCollapsed ? null : (
                   <p className="hint">
-                    Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
-                    Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
-                    Anna kunkin kohdan ruutumäärä ja valitse kuvio saman laatikon pudotusvalikosta. Luvut määräävät, kuinka tiheästi kuvio kiertää paidassa.
-                    Kuva päivittyy, kun värit, ruudukot, pääväri, ruutumäärät tai paikat muuttuvat.
-                    Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
+                    Valitse kullekin kohdalle yksi kuvio ja sen ruutumäärä. Ei kuviota jättää kohdan päävärin väriseksi.
+                    Saman kuvion voi käyttää useassa kohdassa. Ruutumäärä 20–300 kertoo, kuinka tiheästi kuvio kiertää.
+                    Kuva päivittyy, kun värit, kuviot, pääväri, ruutumäärät tai paikat muuttuvat. Kuvio piirtyy samoin päin kuin kaavio.
                   </p>
                 )}
               </div>
@@ -872,7 +898,7 @@ export default function App() {
                   })}
                 </div>
                 {current.grids.length === 0 ? (
-                  <p className="empty">Lataa kaavio tai luo uusi kuvio, niin paidan kuva piirtyy ruudukoiden väreillä.</p>
+                  <p className="empty">Lataa kaavio tai luo uusi kuvio, niin paidan kuva piirtyy kuvioiden väreillä.</p>
                 ) : (
                   <SweaterPreview sweater={current} />
                 )}
@@ -884,19 +910,11 @@ export default function App() {
             <div className="grids-head">
               <div>
                 <h2>Ruudukot</h2>
-                <p className="hint">PDF:ssä ensin paidan kuva, sitten jokainen ruudukko omalla sivullaan.</p>
-              </div>
-              <div className="grid-actions">
-                <button type="button" className="ghost" disabled={busy} onClick={addBlankPattern}>
-                  Uusi kuvio
-                </button>
-                <button type="button" disabled={!current.grids.length || pdfBusy || busy} onClick={() => void downloadPdf()}>
-                  {pdfBusy ? 'Luodaan PDF:ää…' : 'Lataa PDF'}
-                </button>
+                <p className="hint">Nimeä kuviot, pienennä ne tarvittaessa ja muokkaa rivejä sekä sarakkeita. PDF ladataan sivun ylälaidasta. Ensimmäisellä sivulla on paidan kuva, ja jokainen ruudukko on omalla sivullaan.</p>
               </div>
             </div>
             {current.grids.length === 0 ? (
-              <p className="empty card">Ei vielä ruudukoita. Lataa kaaviokuva tai luo tyhjä kuvio.</p>
+              <p className="empty card">Ei vielä ruudukoita. Lataa kaaviokuva tai luo tyhjä kuvio Kuvat-osiosta.</p>
             ) : (
               current.grids.map((grid) => (
                 <article className={grid.collapsed ? 'card grid-card collapsed' : 'card grid-card'} key={grid.id}>
@@ -1005,7 +1023,7 @@ function PaletteEditTools({
       </div>
       {mergeOn ? (
         <div className="merge-box">
-          <p className="hint">Valitse vähintään kaksi paletin väriä. Kaikki valitut ruudut vaihtuvat säilytettävään väriin kaikissa tämän paidan ruudukoissa.</p>
+          <p className="hint">Valitse paletista vähintään kaksi väriä. Kaikki valitut ruudut vaihtuvat säilytettävään väriin tämän paidan jokaisessa ruudukossa.</p>
           <label>
             Säilytä tämä väri
             <select
@@ -1027,7 +1045,7 @@ function PaletteEditTools({
       ) : null}
       {paintOn ? (
         <div className="paint-box">
-          <p className="hint">Valitse paletista tai maalausväristä väri, tyhjennä ruutu tai merkitse V. Napauta tai vedä ruudukossa.</p>
+          <p className="hint">Valitse paletista tai maalausväristä väri, tyhjennä ruutu tai merkitse V. Napauta ruutua tai vedä ruudukossa.</p>
           <label className="paint-color">
             Maalausväri
             <input
@@ -1199,8 +1217,7 @@ function GridShapeEditor({ grid, onChange }: { grid: Grid; onChange: (next: Grid
     <div className="shape">
       <h4>Rivit ja sarakkeet</h4>
       <p className="hint">
-        Uusi rivi tai sarake kopioidaan valitusta viereisestä. Lisäyksen tai poiston jälkeen rivit numeroidaan alhaalta
-        1:stä ja sarakkeet oikealta 1:stä.
+        Uusi rivi tai sarake kopioi valitun rivin tai sarakkeen. Valitse, kummalle puolelle kopio tulee, tai poista valittu rivi tai sarake. Muokkauksen jälkeen rivit numeroidaan alhaalta 1:stä ylöspäin ja sarakkeet oikealta 1:stä vasemmalle.
       </p>
       <div className="shape-row">
         <label>
