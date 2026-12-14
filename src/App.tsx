@@ -16,8 +16,18 @@ import {
   type Side,
 } from './lib/gridEdit'
 import { downloadSweaterPdf } from './lib/pdf'
-import { loadStore, normalizePlacements, saveStore, touch, uid } from './lib/storage'
-import { PREVIEW_HEIGHT, PREVIEW_WIDTH, drawSweaterPreview } from './lib/sweaterPreview'
+import {
+  DEFAULT_STITCHES_AROUND,
+  assignedPlacements,
+  loadStore,
+  normalizeMainColor,
+  normalizePlacementGrids,
+  normalizeStitchesAround,
+  saveStore,
+  touch,
+  uid,
+} from './lib/storage'
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, defaultMainColor, drawSweaterPreview, yarnFromSweater } from './lib/sweaterPreview'
 import { SWEATER_PLACEMENTS, type Grid, type Sweater, type SweaterPlacement } from './types'
 
 function routeFromHash(): { page: 'list' } | { page: 'sweater'; id: string } {
@@ -65,14 +75,11 @@ export default function App() {
     return paletteFromCells(current.grids.flatMap((g) => filledCells(g)))
   }, [current])
 
+  const mainColor = current ? yarnFromSweater(current) : '#c9bba8'
+  const mainColorStored = Boolean(current && normalizeMainColor(current.mainColor))
+
   function persist(next: Sweater[] | ((prev: Sweater[]) => Sweater[])) {
     setSweaters(next)
-  }
-
-  function updateCurrent(grids: Grid[], note: string) {
-    if (!current) return
-    persist(sweaters.map((sweater) => (sweater.id === current.id ? touch({ ...sweater, grids }) : sweater)))
-    setMessage(note)
   }
 
   function createSweater(event: React.FormEvent) {
@@ -88,7 +95,8 @@ export default function App() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       grids: [],
-      placements: ['kaulus'],
+      placementGrids: {},
+      stitchesAround: DEFAULT_STITCHES_AROUND,
     }
     persist([sweater, ...sweaters])
     setName('')
@@ -123,9 +131,13 @@ export default function App() {
       colLabels: knittingColLabels(size),
     }
     persist(
-      sweaters.map((sweater) =>
-        sweater.id === current.id ? touch({ ...sweater, grids: [...sweater.grids, grid] }) : sweater,
-      ),
+      sweaters.map((sweater) => {
+        if (sweater.id !== current.id) return sweater
+        const grids = [...sweater.grids, grid]
+        const placementGrids = normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements)
+        if (!sweater.grids.length && !placementGrids.kaulus) placementGrids.kaulus = grid.id
+        return touch({ ...sweater, grids, placementGrids })
+      }),
     )
     setMessage('Lisättiin tyhjä 5×5 kuvio. Maalaa ruutuja tai muuta kokoa riveillä ja sarakkeilla.')
   }
@@ -170,17 +182,16 @@ export default function App() {
       const map = unifyPalette([...current.grids.flatMap((g) => filledCells(g)), ...added.flatMap((g) => filledCells(g))])
       const remap = (cells: string[]) => cells.map((cell) => map.get(cell.toLowerCase()) ?? cell)
       persist(
-        sweaters.map((sweater) =>
-          sweater.id === current.id
-            ? touch({
-                ...sweater,
-                grids: [
-                  ...sweater.grids.map((grid) => ({ ...grid, cells: remap(grid.cells) })),
-                  ...added.map((grid) => ({ ...grid, cells: remap(grid.cells) })),
-                ],
-              })
-            : sweater,
-        ),
+        sweaters.map((sweater) => {
+          if (sweater.id !== current.id) return sweater
+          const grids = [
+            ...sweater.grids.map((grid) => ({ ...grid, cells: remap(grid.cells) })),
+            ...added.map((grid) => ({ ...grid, cells: remap(grid.cells) })),
+          ]
+          const placementGrids = normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements)
+          if (!sweater.grids.length && added[0] && !placementGrids.kaulus) placementGrids.kaulus = added[0].id
+          return touch({ ...sweater, grids, placementGrids })
+        }),
       )
       notes.unshift(`Lisättiin ${added.length} ruudukkoa. Alkuperäisiä kuvia ei tallenneta.`)
     }
@@ -199,6 +210,7 @@ export default function App() {
         sweater.id === current.id
           ? touch({
               ...sweater,
+              ...(normalizeMainColor(sweater.mainColor) === from ? { mainColor: to } : {}),
               grids: sweater.grids.map((grid) => ({
                 ...grid,
                 cells: grid.cells.map((cell, i) =>
@@ -224,10 +236,21 @@ export default function App() {
   function mergeSelected() {
     if (!current || mergeSet.length < 2 || !mergeKeep) return
     const keep = mergeKeep.toLowerCase()
-    updateCurrent(
-      mergeColors(current.grids, mergeSet, keep),
-      `Yhdistettiin ${mergeSet.length} väriä väriin ${keep}.`,
+    const mergeSetLower = mergeSet.map((hex) => hex.toLowerCase())
+    persist(
+      sweaters.map((sweater) =>
+        sweater.id === current.id
+          ? touch({
+              ...sweater,
+              grids: mergeColors(sweater.grids, mergeSet, keep),
+              ...(sweater.mainColor && mergeSetLower.includes(sweater.mainColor.toLowerCase())
+                ? { mainColor: keep }
+                : {}),
+            })
+          : sweater,
+      ),
     )
+    setMessage(`Yhdistettiin ${mergeSet.length} väriä väriin ${keep}.`)
     setSelected(keep)
     setReplacement(keep)
     setMergeSet([keep])
@@ -274,24 +297,54 @@ export default function App() {
   function removeGrid(gridId: string) {
     if (!current) return
     persist(
-      sweaters.map((sweater) =>
-        sweater.id === current.id ? touch({ ...sweater, grids: sweater.grids.filter((g) => g.id !== gridId) }) : sweater,
-      ),
+      sweaters.map((sweater) => {
+        if (sweater.id !== current.id) return sweater
+        const grids = sweater.grids.filter((g) => g.id !== gridId)
+        return touch({
+          ...sweater,
+          grids,
+          placementGrids: normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements),
+        })
+      }),
     )
   }
 
-  function togglePlacement(placement: SweaterPlacement) {
+  function setMainColor(hex: string) {
+    if (!current) return
+    const next = normalizeMainColor(hex)
+    if (!next) return
+    const sweaterId = current.id
+    persist((prev) =>
+      prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, mainColor: next }) : sweater)),
+    )
+  }
+
+  function setPlacementGrid(placement: SweaterPlacement, gridId: string) {
     if (!current) return
     const sweaterId = current.id
     persist((prev) =>
       prev.map((sweater) => {
         if (sweater.id !== sweaterId) return sweater
-        const placements = normalizePlacements(sweater.placements)
-        const next = placements.includes(placement)
-          ? placements.filter((item) => item !== placement)
-          : [...placements, placement]
-        return touch({ ...sweater, placements: next })
+        const placementGrids = {
+          ...normalizePlacementGrids(sweater.placementGrids, sweater.grids, sweater.placements),
+        }
+        if (!gridId) delete placementGrids[placement]
+        else if (sweater.grids.some((grid) => grid.id === gridId)) placementGrids[placement] = gridId
+        return touch({
+          ...sweater,
+          placementGrids,
+          placements: assignedPlacements(placementGrids),
+        })
       }),
+    )
+  }
+
+  function setStitchesAround(value: string) {
+    if (!current) return
+    const sweaterId = current.id
+    const stitchesAround = normalizeStitchesAround(value)
+    persist((prev) =>
+      prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, stitchesAround }) : sweater)),
     )
   }
 
@@ -482,6 +535,78 @@ export default function App() {
                 </div>
               </>
             )}
+            <div className="main-color">
+              <h3>Pääväri</h3>
+              <p className="hint">
+                Kuviottomat paidan osat ja kuvion tyhjät ruudut täytetään päävärillä.
+                {mainColorStored
+                  ? ''
+                  : palette.length
+                    ? ' Kun väriä ei ole valittu, käytetään paletin vaaleinta väriä.'
+                    : ' Kun palettia ei vielä ole, käytetään neutraalia lankaväriä.'}
+              </p>
+              <div className="main-color-row">
+                {palette.length ? (
+                  <div className="main-swatches" role="group" aria-label="Valitse pääväri paletista">
+                    {palette.map((entry) => {
+                      const on = mainColor === entry.hex.toLowerCase()
+                      return (
+                        <button
+                          key={`main-${entry.hex}`}
+                          type="button"
+                          className={on ? 'main-swatch on' : 'main-swatch'}
+                          style={{ background: entry.hex }}
+                          aria-pressed={on}
+                          aria-label={`Pääväri ${entry.hex}`}
+                          title={entry.hex}
+                          onClick={() => setMainColor(entry.hex)}
+                        />
+                      )
+                    })}
+                  </div>
+                ) : null}
+                <label className="main-picker">
+                  Vapaa väri
+                  <input
+                    type="color"
+                    value={mainColor}
+                    onChange={(e) => setMainColor(e.target.value)}
+                    aria-label="Paidan pääväri"
+                  />
+                </label>
+                <span className="main-hex">{mainColor}</span>
+                {mainColorStored ? (
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      if (!current) return
+                      const sweaterId = current.id
+                      persist((prev) =>
+                        prev.map((sweater) =>
+                          sweater.id === sweaterId ? touch({ ...sweater, mainColor: undefined }) : sweater,
+                        ),
+                      )
+                    }}
+                  >
+                    Palauta oletus
+                  </button>
+                ) : (
+                  <span className="hint">Oletus {defaultMainColor(current)}</span>
+                )}
+              </div>
+            </div>
+            <label className="stitches-around">
+              Ruutujen määrä paidan ympäri
+              <input
+                type="number"
+                min={20}
+                max={800}
+                step={1}
+                value={normalizeStitchesAround(current.stitchesAround)}
+                onChange={(e) => setStitchesAround(e.target.value)}
+              />
+            </label>
             {current.grids.length ? (
               <>
                 <div className="tools">
@@ -587,22 +712,39 @@ export default function App() {
           <section className="card preview-card">
             <h2>Paidan kuva</h2>
             <p className="hint">
-              Kuvio kiertää paidan valituissa kohdissa. Kuva päivittyy, kun värit, ruudukot tai paikat muuttuvat.
-              Tyhjät ruudut näkyvät nauhassa pohjavärinä.
+              Valitse jokaiselle kohdalle yksi ruudukko, esimerkiksi Kaulus → Kuvio 2 ja Rinta → Kuvio 1.
+              Saman ruudukon voi valita useaan kohtaan. Ei kuviota jättää kohdan päävärin väriseksi.
+              Kuva päivittyy, kun värit, ruudukot, pääväri, ympärysmitta tai paikat muuttuvat.
+              Kuviottomat osat ja nauhan tyhjät ruudut täytetään päävärillä. Kuvio piirtyy samoin päin kuin kaavio.
             </p>
-            <div className="placements" role="group" aria-label="Kuvion paikat">
+            <div className="placements">
               {SWEATER_PLACEMENTS.map((placement) => {
-                const on = normalizePlacements(current.placements).includes(placement)
+                const assigned = normalizePlacementGrids(current.placementGrids, current.grids, current.placements)[placement] ?? ''
+                const name = `placement-${placement}`
                 return (
-                  <button
-                    key={placement}
-                    type="button"
-                    className={on ? 'secondary' : 'ghost'}
-                    aria-pressed={on}
-                    onClick={() => togglePlacement(placement)}
-                  >
-                    {placementLabel(placement)}
-                  </button>
+                  <fieldset key={placement} className="placement-choice">
+                    <legend>{placementLabel(placement)}</legend>
+                    <label className="radio">
+                      <input
+                        type="radio"
+                        name={name}
+                        checked={!assigned}
+                        onChange={() => setPlacementGrid(placement, '')}
+                      />
+                      Ei kuviota
+                    </label>
+                    {current.grids.map((grid) => (
+                      <label key={grid.id} className="radio">
+                        <input
+                          type="radio"
+                          name={name}
+                          checked={assigned === grid.id}
+                          onChange={() => setPlacementGrid(placement, grid.id)}
+                        />
+                        {grid.label}
+                      </label>
+                    ))}
+                  </fieldset>
                 )
               })}
             </div>

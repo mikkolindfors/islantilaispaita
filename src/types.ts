@@ -32,6 +32,12 @@ export type Sweater = {
   grids: Grid[]
   /** Motif wrap locations for the sweater preview. Omitted on older saves. */
   placements?: SweaterPlacement[]
+  /** One grid id per body position. A grid may be reused; each position has at most one grid. */
+  placementGrids?: Partial<Record<SweaterPlacement, string>>
+  /** Base yarn color for plain sweater areas. Omitted until the user picks one. */
+  mainColor?: string
+  /** Stitch count around the sweater body. Default 240 when omitted. */
+  stitchesAround?: number
 }
 
 export type StoreData = {
