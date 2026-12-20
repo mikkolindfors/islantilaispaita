@@ -43,6 +43,7 @@ export function normalizeSweater(sweater: Sweater): Sweater {
     stitchesHem: normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround),
     stitchesSleeve: normalizeStitchesSleeve(sweater.stitchesSleeve),
     stitchesCollar: normalizeStitchesCollar(sweater.stitchesCollar),
+    stitchesPohja: normalizeStitchesPohja(sweater.stitchesPohja ?? sweater.stitchesAround),
     previewCollapsed: Boolean(sweater.previewCollapsed),
     ...(mainColor ? { mainColor } : { mainColor: undefined }),
     extraColors,
@@ -131,6 +132,7 @@ export const DEFAULT_STITCHES_BELLY = 240
 export const DEFAULT_STITCHES_HEM = 240
 export const DEFAULT_STITCHES_SLEEVE = 48
 export const DEFAULT_STITCHES_COLLAR = 96
+export const DEFAULT_STITCHES_POHJA = 240
 export const MIN_PLACEMENT_STITCHES = 20
 export const MAX_PLACEMENT_STITCHES = 300
 
@@ -195,6 +197,11 @@ export function normalizeStitchesSleeve(value: unknown): number {
 /** Collar / yoke circumference. Invalid or missing values use 96. */
 export function normalizeStitchesCollar(value: unknown): number {
   return normalizeStitchCount(value, DEFAULT_STITCHES_COLLAR, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
+}
+
+/** Pohja fill circumference. Invalid or missing values use 240. */
+export function normalizeStitchesPohja(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_POHJA, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /**

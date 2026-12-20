@@ -23,6 +23,7 @@ import {
   DEFAULT_STITCHES_CHEST_LOWER,
   DEFAULT_STITCHES_COLLAR,
   DEFAULT_STITCHES_HEM,
+  DEFAULT_STITCHES_POHJA,
   DEFAULT_STITCHES_SLEEVE,
   MAX_PLACEMENT_STITCHES,
   MIN_PLACEMENT_STITCHES,
@@ -35,6 +36,7 @@ import {
   normalizeStitchesChestLower,
   normalizeStitchesCollar,
   normalizeStitchesHem,
+  normalizeStitchesPohja,
   normalizeStitchesSleeve,
   saveStore,
   touch,
@@ -120,6 +122,7 @@ export default function App() {
       stitchesHem: DEFAULT_STITCHES_HEM,
       stitchesSleeve: DEFAULT_STITCHES_SLEEVE,
       stitchesCollar: DEFAULT_STITCHES_COLLAR,
+      stitchesPohja: DEFAULT_STITCHES_POHJA,
     }
     persist([sweater, ...sweaters])
     setName('')
@@ -397,7 +400,9 @@ export default function App() {
               ? normalizeStitchesChestLower(value)
               : field === 'stitchesBelly'
                 ? normalizeStitchesBelly(value)
-                : normalizeStitchesHem(value)
+                : field === 'stitchesHem'
+                  ? normalizeStitchesHem(value)
+                  : normalizeStitchesPohja(value)
     persist((prev) =>
       prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, [field]: next }) : sweater)),
     )
@@ -830,6 +835,7 @@ export default function App() {
                 {current.previewCollapsed ? null : (
                   <p className="hint">
                     Valitse kullekin kohdalle yksi kuvio ja sen ruutumäärä. Ei kuviota jättää kohdan päävärin väriseksi.
+                    Jos Pohjaan valitaan kuvio, se korvaa pohjavärin ja täyttää paidasta kaiken, mikä muuten olisi pohjaväriä. Muut kohdat piirtyvät sen päälle. Jos Pohjassa ei ole kuviota, käytetään pohjaväriä.
                     Saman kuvion voi käyttää useassa kohdassa. Ruutumäärä 20–300 kertoo, kuinka tiheästi kuvio kiertää.
                     Kuva päivittyy, kun värit, kuviot, pääväri, ruutumäärät tai paikat muuttuvat. Kuvio piirtyy samoin päin kuin kaavio.
                   </p>
@@ -1129,11 +1135,21 @@ type StitchField =
   | 'stitchesHem'
   | 'stitchesSleeve'
   | 'stitchesCollar'
+  | 'stitchesPohja'
 
 function placementStitch(
   placement: SweaterPlacement,
   sweater: Sweater,
 ): { field: StitchField; label: string; min: number; max: number; value: number } {
+  if (placement === 'pohja') {
+    return {
+      field: 'stitchesPohja',
+      label: 'Ruutujen määrä pohjassa',
+      min: MIN_PLACEMENT_STITCHES,
+      max: MAX_PLACEMENT_STITCHES,
+      value: normalizeStitchesPohja(sweater.stitchesPohja ?? sweater.stitchesAround),
+    }
+  }
   if (placement === 'kaulus') {
     return {
       field: 'stitchesCollar',
