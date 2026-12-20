@@ -204,10 +204,17 @@ function dilate(src: Uint8Array, w: number, h: number, kw: number, kh: number): 
 }
 
 function periodHi(span: number): number {
-  return Math.max(36, Math.min(96, Math.round(span / 4.2)))
+  return Math.max(36, Math.min(180, Math.round(span / 3.2)))
 }
 
 function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: number, h: number): Box[] {
+  const full = { x: 0, y: 0, w, h, px: 12, py: 12 }
+  const roughX = estimatePeriod(project(ver, w, full, 'x'), 6, periodHi(w))
+  const roughY = estimatePeriod(project(hor, w, full, 'y'), 6, periodHi(h))
+  const rough = Math.max(usablePeriod(roughX?.period, w), usablePeriod(roughY?.period, h))
+  const close = rough ? Math.max(13, Math.min(48, Math.round(rough * 0.42))) : 13
+  const bridge = Math.max(5, Math.round(close * 0.4))
+
   const inter = new Uint8Array(w * h)
   const horD = dilate(hor, w, h, 3, 3)
   const verD = dilate(ver, w, h, 3, 3)
@@ -216,13 +223,9 @@ function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: num
   const dens = boxBlur(inter, w, h, 8)
   const mask = new Uint8Array(w * h)
   for (let i = 0; i < mask.length; i++) mask[i] = dens[i] > 0.022 ? 1 : 0
-  const closed = dilate(erode(dilate(mask, w, h, 13, 13), w, h, 13, 13), w, h, 5, 5)
+  const closed = dilate(erode(dilate(mask, w, h, close, close), w, h, close, close), w, h, bridge, bridge)
 
   const comps = components(closed, w, h)
-  const full = { x: 0, y: 0, w, h, px: 12, py: 12 }
-  const roughX = estimatePeriod(project(ver, w, full, 'x'), 6, periodHi(w))
-  const roughY = estimatePeriod(project(hor, w, full, 'y'), 6, periodHi(h))
-  const rough = Math.max(roughX?.period ?? 0, roughY?.period ?? 0)
   const merged = mergeNearby(mergeOverlapping(comps), rough)
   const scored: Box[] = []
   for (const c of merged) {
@@ -250,6 +253,11 @@ function findBoxes(_gray: Float32Array, hor: Uint8Array, ver: Uint8Array, w: num
   const normalized = normalizePeriods(refreshed)
   normalized.sort((a, b) => (Math.floor(a.y / 24) - Math.floor(b.y / 24)) || a.x - b.x)
   return normalized
+}
+
+function usablePeriod(period: number | undefined, span: number): number {
+  if (!period || period < 10 || period > span / 3.2) return 0
+  return period
 }
 
 function refreshPeriod(box: Box, hor: Uint8Array, ver: Uint8Array, w: number): Box {
@@ -492,7 +500,8 @@ function estimatePeriod(sig: Float32Array, lo: number, hi: number): { period: nu
   if (modal && modal.support >= 3) {
     let period = modal.period
     if (ac && Math.abs(ac.period - period) <= 3) period = Math.round((period + ac.period) / 2)
-    else if (ac && Math.abs(ac.period * 2 - period) <= 4) period = ac.period
+    else if (ac && Math.abs(ac.period * 2 - period) <= 4 && modal.support < gaps.length * 0.6) period = ac.period
+    else if (ac && ac.score >= 0.45 && Math.abs(ac.period - period * 2) <= 4) period = ac.period
     return { period, score: Math.max(ac?.score ?? 0.3, modal.support / Math.max(3, gaps.length)) }
   }
   if (ac) return ac
