@@ -469,7 +469,7 @@ export default function App() {
         <a className="brand" href="#/">
           <span className="mark" aria-hidden="true" />
           <span>
-            <strong>Islantilaispaita</strong>
+            <strong>Norjalaispaita</strong>
             <em>Kaavioiden digitointi</em>
           </span>
         </a>
@@ -483,7 +483,7 @@ export default function App() {
         <main className="stack">
           <section className="card hero">
             <p className="lead">
-              Tässä työkalussa muunnat islantilaispaidan neulekaaviot digitoiduiksi ruudukoiksi. Luo paita, lataa
+              Tässä työkalussa muunnat norjalaispaidan neulekaaviot digitoiduiksi ruudukoiksi. Luo paita, lataa
               kaaviokuvat tai aloita tyhjä kuvio. Sovellus jakaa kuvat ruudukoiksi, kerää värit yhteiseen palettiin
               ja näyttää paidan kuvan valituista kuvioista. Voit vaihtaa värejä, maalata ruutuja ja tallentaa työn
               tähän selaimeen.

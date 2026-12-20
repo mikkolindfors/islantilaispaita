@@ -1,6 +1,6 @@
-# Islantilaispaita
+# Norjalaispaita
 
-Selainpohjainen työkalu islantilaisneuleen kaavioiden digitointiin. Käyttöliittymä on suomeksi.
+Selainpohjainen työkalu norjalaisneuleen kaavioiden digitointiin. Käyttöliittymä on suomeksi.
 
 ## Käyttö
 
