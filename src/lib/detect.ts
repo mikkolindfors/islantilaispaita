@@ -76,11 +76,15 @@ export function detectCharts(image: ImageData): DetectResult {
 
   for (const box of boxes) {
     const grid = extractGrid(data, w, h, hor, ver, box)
-    if (grid && grid.cols >= 3 && grid.rows >= 3) grids.push(reclaimChartCells(trimOutsideMargins(grid)))
+    if (grid && grid.cols >= 3 && grid.rows >= 3) grids.push(trimOutsideMargins(grid))
   }
 
   if (grids.length === 0) {
-    warnings.push('Kuvasta ei löytynyt ruudukkoa. Kokeile suorempaa ja tarkempaa kuvaa kaavioista.')
+    warnings.push(
+      boxes.length === 0
+        ? 'Kuvasta ei löytynyt kaavion ruudukkoa. Ruutuviivoja ei tunnistettu.'
+        : 'Kuvasta löytyi alue, mutta kaavion ruudukkoa ei saatu luettua.',
+    )
   }
 
   return { grids: trimSharedRows(grids.filter((grid) => grid.cols >= 3 && grid.rows >= 3)), warnings }
@@ -1359,25 +1363,35 @@ function annotateGrid(
   const outside = new Array<boolean>(cols * rows)
   const marks = new Array<string>(cols * rows).fill('')
   const coverageAt = new Array<number>(cols * rows)
+  const sidesAt = new Array<{ left: number; right: number; top: number; bottom: number }>(cols * rows)
+  const paperLum = chartPaperLuminance(samples, paper)
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c
       const sample = samples[i] ?? paper
-      const coverage = frameCoverage(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
+      const sides = cellSides(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
+      sidesAt[i] = sides
+      const coverage = (sides.left + sides.right + sides.top + sides.bottom) / 4
       coverageAt[i] = coverage
-      if (coverage >= 0.05) empty[i] = false
-      outside[i] = coverage < 0.035 && isEmptyFill(sample, paper)
-      if (outside[i]) empty[i] = true
       marks[i] = detectMark(data, imgW, imgH, box, vx[c], vx[c + 1], hy[r], hy[r + 1], sample)
-      if (marks[i]) {
-        outside[i] = false
+      if (marks[i] || hasStitchFrame(sides) || isYarnStitch(sample)) {
         empty[i] = false
+        outside[i] = false
+      } else {
+        empty[i] = true
+        outside[i] = true
       }
     }
   }
 
   markInteriorGaps(empty, outside, samples, paper, coverageAt, cols, rows)
+  markGapColumns(empty, outside, samples, hor, ver, imgW, box, vx, hy, cols, rows)
+  restoreFaintStitches(empty, outside, samples, sidesAt, paperLum, cols, rows)
+  restoreBelowStitches(empty, outside, sidesAt, cols, rows)
+  restoreFullRowEdges(empty, outside, sidesAt, cols, rows)
+  restoreColumnStitches(empty, outside, hor, ver, imgW, box, vx, hy, cols, rows)
+  fillEnclosedHoles(empty, outside, cols, rows)
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -1455,6 +1469,43 @@ function classifyEmpty(samples: Rgb[], cells: string[], paper: Rgb): boolean[] {
   })
 }
 
+function cellSides(
+  hor: Uint8Array,
+  ver: Uint8Array,
+  imgW: number,
+  box: Box,
+  xA: number,
+  xB: number,
+  yA: number,
+  yB: number,
+): { left: number; right: number; top: number; bottom: number } {
+  return {
+    left: lineCoverage(ver, imgW, box.x + xA, box.y + yA, box.y + yB, 'v'),
+    right: lineCoverage(ver, imgW, box.x + xB, box.y + yA, box.y + yB, 'v'),
+    top: lineCoverage(hor, imgW, box.y + yA, box.x + xA, box.x + xB, 'h'),
+    bottom: lineCoverage(hor, imgW, box.y + yB, box.x + xA, box.x + xB, 'h'),
+  }
+}
+
+/** A printed stitch has a closed cell. Gap paper may share neighbor edges but not both horizontals. */
+function hasStitchFrame(sides: { left: number; right: number; top: number; bottom: number }): boolean {
+  const strong = [sides.left, sides.right, sides.top, sides.bottom].filter((side) => side >= 0.45).length
+  return strong >= 3 || (sides.top >= 0.4 && sides.bottom >= 0.4)
+}
+
+/** Dark or clearly dyed yarn stays a stitch even when a grid line is faint. Warm paper is not yarn. */
+function isYarnStitch(sample: Rgb): boolean {
+  if (chromaOf(sample) >= 58) return true
+  return luminance(sample) < 105
+}
+
+/** Bright cells are the chart paper, even when the page margin is in shadow. */
+function chartPaperLuminance(samples: Rgb[], paper: Rgb): number {
+  const bright = samples.map((sample) => luminance(sample)).filter((lum) => lum >= 140).sort((a, b) => a - b)
+  if (bright.length < 4) return luminance(paper)
+  return bright[Math.min(bright.length - 1, Math.floor(bright.length * 0.88))]
+}
+
 function frameCoverage(
   hor: Uint8Array,
   ver: Uint8Array,
@@ -1483,12 +1534,13 @@ function lineCoverage(
   const start = Math.round(Math.min(a, b))
   const end = Math.round(Math.max(a, b))
   if (end - start < 2) return 0
+  const radius = Math.max(3, Math.min(8, Math.round((end - start) * 0.16)))
   let hit = 0
   let n = 0
   for (let t = start; t <= end; t++) {
     n++
     let found = false
-    for (let d = -2; d <= 2 && !found; d++) {
+    for (let d = -radius; d <= radius && !found; d++) {
       const x = axis === 'h' ? t : Math.round(fixed) + d
       const y = axis === 'h' ? Math.round(fixed) + d : t
       if (x < 0 || y < 0) continue
@@ -2029,6 +2081,199 @@ function repairSequence(labels: string[], count: number): string[] | null {
   return out
 }
 
+/** The last gap row can share the stitch row's top line, so only the missing upper edge remains. */
+function markGapColumns(
+  empty: boolean[],
+  outside: boolean[],
+  samples: Rgb[],
+  hor: Uint8Array,
+  ver: Uint8Array,
+  imgW: number,
+  box: Box,
+  vx: number[],
+  hy: number[],
+  cols: number,
+  rows: number,
+) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      if (empty[i] || outside[i]) continue
+      const sample = samples[i] ?? { r: 230, g: 230, b: 230 }
+      if (isYarnStitch(sample)) continue
+      const sides = cellSides(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
+      if (sides.top >= 0.35) continue
+      if (r === 0) continue
+      const aboveOpen = empty[(r - 1) * cols + c] || outside[(r - 1) * cols + c]
+      if (!aboveOpen) continue
+      if (sides.left < 0.45 || sides.right < 0.45) continue
+      empty[i] = true
+      outside[i] = true
+    }
+  }
+}
+
+/** A light stitch can lose a faint grid line. A gap stays lighter than the stitches beside it. */
+function restoreFaintStitches(
+  empty: boolean[],
+  outside: boolean[],
+  samples: Rgb[],
+  sidesAt: { left: number; right: number; top: number; bottom: number }[],
+  paperLum: number,
+  cols: number,
+  rows: number,
+) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      if (!empty[i] && !outside[i]) continue
+      const sample = samples[i]
+      if (!sample) continue
+      const lum = luminance(sample)
+      if (lum > paperLum - 30 || lum < 105) continue
+      const sides = sidesAt[i]
+      if (!sides) continue
+      const upright = sides.left >= 0.45 && sides.right >= 0.45
+      // A gap above a stitch borrows that stitch's top line, so a bottom edge alone is not a cell.
+      const capped = sides.top >= 0.7
+      if (!upright && !capped) continue
+      const left = c > 0 ? samples[i - 1] : null
+      const right = c + 1 < cols ? samples[i + 1] : null
+      const leftLum = left ? luminance(left) : lum
+      const rightLum = right ? luminance(right) : lum
+      if (left && right && lum > leftLum + 18 && lum > rightLum + 18) continue
+      empty[i] = false
+      outside[i] = false
+    }
+  }
+}
+
+/** An edge stitch can lose its horizontal lines when every other cell in the row is present. */
+function restoreFullRowEdges(
+  empty: boolean[],
+  outside: boolean[],
+  sidesAt: { left: number; right: number; top: number; bottom: number }[],
+  cols: number,
+  rows: number,
+) {
+  for (let r = 0; r < rows; r++) {
+    for (const c of [0, cols - 1]) {
+      const i = r * cols + c
+      if (!empty[i] && !outside[i]) continue
+      const sides = sidesAt[i]
+      if (!sides || sides.left < 0.45 || sides.right < 0.45) continue
+      let othersFilled = true
+      for (let other = 0; other < cols; other++) {
+        if (other === c) continue
+        const j = r * cols + other
+        if (empty[j] || outside[j]) {
+          othersFilled = false
+          break
+        }
+      }
+      if (!othersFilled) continue
+      empty[i] = false
+      outside[i] = false
+    }
+  }
+}
+
+/** A light stitch under another stitch can lose both horizontal lines and look like a gap. */
+function restoreBelowStitches(
+  empty: boolean[],
+  outside: boolean[],
+  sidesAt: { left: number; right: number; top: number; bottom: number }[],
+  cols: number,
+  rows: number,
+) {
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let r = 1; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c
+        if (!empty[i] && !outside[i]) continue
+        const above = (r - 1) * cols + c
+        if (empty[above] || outside[above]) continue
+        const sides = sidesAt[i]
+        if (!sides || sides.left < 0.45 || sides.right < 0.45) continue
+        empty[i] = false
+        outside[i] = false
+        changed = true
+      }
+    }
+  }
+}
+
+/** Vertical borders with stitches above and below mean the horizontals were only faint. */
+function restoreColumnStitches(
+  empty: boolean[],
+  outside: boolean[],
+  hor: Uint8Array,
+  ver: Uint8Array,
+  imgW: number,
+  box: Box,
+  vx: number[],
+  hy: number[],
+  cols: number,
+  rows: number,
+) {
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let r = 1; r < rows - 1; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c
+        if (!empty[i] && !outside[i]) continue
+        const above = (r - 1) * cols + c
+        const below = (r + 1) * cols + c
+        if (empty[above] || outside[above] || empty[below] || outside[below]) continue
+        const sides = cellSides(hor, ver, imgW, box, vx[c], vx[c + 1], hy[r], hy[r + 1])
+        if (sides.left < 0.45 || sides.right < 0.45) continue
+        empty[i] = false
+        outside[i] = false
+        changed = true
+      }
+    }
+  }
+}
+
+/** A missing frame inside the motif is a detection hole, not a removed stitch. */
+function fillEnclosedHoles(empty: boolean[], outside: boolean[], cols: number, rows: number) {
+  const seen = new Array<boolean>(cols * rows).fill(false)
+  const stack: number[] = []
+  const push = (r: number, c: number) => {
+    if (r < 0 || c < 0 || r >= rows || c >= cols) return
+    const i = r * cols + c
+    if (seen[i] || (!empty[i] && !outside[i])) return
+    seen[i] = true
+    stack.push(i)
+  }
+  for (let c = 0; c < cols; c++) {
+    push(0, c)
+    push(rows - 1, c)
+  }
+  for (let r = 0; r < rows; r++) {
+    push(r, 0)
+    push(r, cols - 1)
+  }
+  while (stack.length) {
+    const i = stack.pop()!
+    const r = Math.floor(i / cols)
+    const c = i % cols
+    push(r, c - 1)
+    push(r, c + 1)
+    push(r - 1, c)
+    push(r + 1, c)
+  }
+  for (let i = 0; i < empty.length; i++) {
+    if ((empty[i] || outside[i]) && !seen[i]) {
+      empty[i] = false
+      outside[i] = false
+    }
+  }
+}
+
 function markInteriorGaps(
   empty: boolean[],
   outside: boolean[],
@@ -2067,33 +2312,6 @@ function markInteriorGaps(
       empty[i] = true
     }
   }
-}
-
-function reclaimChartCells(grid: DetectedGrid): DetectedGrid {
-  const empty = [...grid.empty]
-  const outside = [...grid.outside]
-  let changed = true
-  while (changed) {
-    changed = false
-    for (let r = 0; r < grid.rows; r++) {
-      for (let c = 0; c < grid.cols; c++) {
-        const i = r * grid.cols + c
-        if (!empty[i] && !outside[i]) continue
-        const neighbors = [
-          c > 0 ? i - 1 : -1,
-          c + 1 < grid.cols ? i + 1 : -1,
-          r > 0 ? i - grid.cols : -1,
-          r + 1 < grid.rows ? i + grid.cols : -1,
-        ]
-        const anchored = neighbors.some((n) => n >= 0 && !empty[n] && !outside[n])
-        if (!anchored) continue
-        empty[i] = false
-        outside[i] = false
-        changed = true
-      }
-    }
-  }
-  return { ...grid, empty, outside }
 }
 
 function mergeLightingNeutrals(
