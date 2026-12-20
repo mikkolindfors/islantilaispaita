@@ -5,6 +5,7 @@ import {
   normalizePlacementGrids,
   normalizeStitchesBelly,
   normalizeStitchesChest,
+  normalizeStitchesChestLower,
   normalizeStitchesCollar,
   normalizeStitchesHem,
   normalizeStitchesSleeve,
@@ -243,7 +244,7 @@ function drawPlacement(
     for (const box of yokeBoxes(h)) drawTiledBand(ctx, motif, box, cell)
     return
   }
-  if (placement === 'rinta' || placement === 'maha' || placement === 'helma') {
+  if (placement === 'rinta ylä' || placement === 'rinta ala' || placement === 'maha' || placement === 'helma') {
     drawTiledBand(ctx, motif, bodyBand(bandY, h), cell)
     return
   }
@@ -268,7 +269,8 @@ function outlineGarment(ctx: CanvasRenderingContext2D, ink: string) {
 
 const PLACEMENT_LABEL: Record<SweaterPlacement, string> = {
   kaulus: 'Kaulus',
-  rinta: 'Rinta',
+  'rinta ylä': 'Rinta ylä',
+  'rinta ala': 'Rinta ala',
   maha: 'Maha',
   helma: 'Helma',
   'hihan suu': 'Hihan suu',
@@ -287,27 +289,35 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const placementGrids = normalizePlacementGrids(sweater.placementGrids, sweater.grids, sweater.placements)
   const placements = assignedPlacements(placementGrids)
   const stitchesChest = normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround)
+  const stitchesChestLower = normalizeStitchesChestLower(
+    sweater.stitchesChestLower ?? sweater.stitchesChest ?? sweater.stitchesAround,
+  )
   const stitchesBelly = normalizeStitchesBelly(sweater.stitchesBelly ?? sweater.stitchesAround)
   const stitchesHem = normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround)
   const stitchesSleeve = normalizeStitchesSleeve(sweater.stitchesSleeve)
   const stitchesCollar = normalizeStitchesCollar(sweater.stitchesCollar)
   const body = bodyBand(0, 1)
   const cuffWidth = cuffBoxes(1)[0]?.w ?? 86
-  const chestCell = placementCell('rinta', stitchesChest, body.w, cuffWidth)
+  const chestUpperCell = placementCell('rinta ylä', stitchesChest, body.w, cuffWidth)
+  const chestLowerCell = placementCell('rinta ala', stitchesChestLower, body.w, cuffWidth)
   const bellyCell = placementCell('maha', stitchesBelly, body.w, cuffWidth)
   const hemCell = placementCell('helma', stitchesHem, body.w, cuffWidth)
   const collarCell = placementCell('kaulus', stitchesCollar, body.w, cuffWidth)
   const sleeveCell = placementCell('hihan suu', stitchesSleeve, body.w, cuffWidth)
   const collarMotif = placementMotif(sweater, placementGrids, 'kaulus', yarn)
-  const chestMotif = placementMotif(sweater, placementGrids, 'rinta', yarn)
+  const chestUpperMotif = placementMotif(sweater, placementGrids, 'rinta ylä', yarn)
+  const chestLowerMotif = placementMotif(sweater, placementGrids, 'rinta ala', yarn)
   const bellyMotif = placementMotif(sweater, placementGrids, 'maha', yarn)
   const hemMotif = placementMotif(sweater, placementGrids, 'helma', yarn)
   const collarHeight = collarMotif ? bandHeightFor(collarMotif, collarCell) : 0
-  const chestHeight = chestMotif ? bandHeightFor(chestMotif, chestCell) : 0
+  const chestUpperHeight = chestUpperMotif ? bandHeightFor(chestUpperMotif, chestUpperCell) : 0
+  const chestLowerHeight = chestLowerMotif ? bandHeightFor(chestLowerMotif, chestLowerCell) : 0
   const bellyHeight = bellyMotif ? bandHeightFor(bellyMotif, bellyCell) : 0
   const hemHeight = hemMotif ? bandHeightFor(hemMotif, hemCell) : 0
-  const chestY = YOKE_TOP + collarHeight
-  const upperBottom = chestY + chestHeight
+  const chestUpperY = YOKE_TOP + collarHeight
+  /** Lower chest sits directly under the upper chest, with no base-color gap. */
+  const chestLowerY = chestUpperY + chestUpperHeight
+  const upperBottom = chestLowerY + chestLowerHeight
   const hemY = BODY.bottom - hemHeight
   const bellyY = bellyBandY(upperBottom, bellyHeight, hemMotif ? hemY : null)
 
@@ -331,13 +341,23 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
         ? collarCell
         : placement === 'hihan suu'
           ? sleeveCell
-          : placement === 'rinta'
-            ? chestCell
-            : placement === 'maha'
-              ? bellyCell
-              : hemCell
+          : placement === 'rinta ylä'
+            ? chestUpperCell
+            : placement === 'rinta ala'
+              ? chestLowerCell
+              : placement === 'maha'
+                ? bellyCell
+                : hemCell
     const bandY =
-      placement === 'rinta' ? chestY : placement === 'maha' ? bellyY : placement === 'helma' ? hemY : YOKE_TOP
+      placement === 'rinta ylä'
+        ? chestUpperY
+        : placement === 'rinta ala'
+          ? chestLowerY
+          : placement === 'maha'
+            ? bellyY
+            : placement === 'helma'
+              ? hemY
+              : YOKE_TOP
     drawPlacement(ctx, placement, motifFromGrid(grid, yarn), cell, bandY)
   }
   ctx.restore()
@@ -367,7 +387,7 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   ctx.fillText(placeText, PREVIEW_WIDTH / 2, 70)
   ctx.font = '600 12px "Nunito Sans", sans-serif'
   ctx.fillText(
-    `Rinta ${stitchesChest} · Maha ${stitchesBelly} · Helma ${stitchesHem} · Kaulus ${stitchesCollar} · Hihan suu ${stitchesSleeve}`,
+    `Rinta ylä ${stitchesChest} · Rinta ala ${stitchesChestLower} · Maha ${stitchesBelly} · Helma ${stitchesHem} · Kaulus ${stitchesCollar} · Hihan suu ${stitchesSleeve}`,
     PREVIEW_WIDTH / 2,
     90,
   )

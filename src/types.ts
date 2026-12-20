@@ -20,7 +20,7 @@ export type Grid = {
 }
 
 /** Where a chart motif may wrap on the sweater preview. */
-export const SWEATER_PLACEMENTS = ['kaulus', 'rinta', 'maha', 'helma', 'hihan suu'] as const
+export const SWEATER_PLACEMENTS = ['kaulus', 'rinta ylä', 'rinta ala', 'maha', 'helma', 'hihan suu'] as const
 
 export type SweaterPlacement = (typeof SWEATER_PLACEMENTS)[number]
 
@@ -38,8 +38,10 @@ export type Sweater = {
   mainColor?: string
   /** Legacy shared body circumference. Used as fallback when a placement count is missing. */
   stitchesAround?: number
-  /** Stitch count around the chest (rinta). Default 240 when omitted. Valid range 20–300. */
+  /** Stitch count around the upper chest (rinta ylä). Default 240 when omitted. Valid range 20–300. Older saves used this for the single chest band. */
   stitchesChest?: number
+  /** Stitch count around the lower chest (rinta ala). Default 240 when omitted. Valid range 20–300. */
+  stitchesChestLower?: number
   /** Stitch count around the belly (maha). Default 240 when omitted. Valid range 20–300. */
   stitchesBelly?: number
   /** Stitch count around the hem (helma). Default 240 when omitted. Valid range 20–300. */

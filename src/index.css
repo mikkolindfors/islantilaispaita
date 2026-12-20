@@ -632,7 +632,7 @@ button.ghost {
 .status { margin-bottom: 0; }
 
 @media (min-width: 981px) {
-  .placements { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .placements { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 980px) {

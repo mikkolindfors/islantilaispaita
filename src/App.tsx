@@ -20,6 +20,7 @@ import { PdfImportError, sweaterFromPdfBytes } from './lib/pdfPayload'
 import {
   DEFAULT_STITCHES_BELLY,
   DEFAULT_STITCHES_CHEST,
+  DEFAULT_STITCHES_CHEST_LOWER,
   DEFAULT_STITCHES_COLLAR,
   DEFAULT_STITCHES_HEM,
   DEFAULT_STITCHES_SLEEVE,
@@ -31,6 +32,7 @@ import {
   normalizePlacementGrids,
   normalizeStitchesBelly,
   normalizeStitchesChest,
+  normalizeStitchesChestLower,
   normalizeStitchesCollar,
   normalizeStitchesHem,
   normalizeStitchesSleeve,
@@ -113,6 +115,7 @@ export default function App() {
       grids: [],
       placementGrids: {},
       stitchesChest: DEFAULT_STITCHES_CHEST,
+      stitchesChestLower: DEFAULT_STITCHES_CHEST_LOWER,
       stitchesBelly: DEFAULT_STITCHES_BELLY,
       stitchesHem: DEFAULT_STITCHES_HEM,
       stitchesSleeve: DEFAULT_STITCHES_SLEEVE,
@@ -390,9 +393,11 @@ export default function App() {
           ? normalizeStitchesCollar(value)
           : field === 'stitchesChest'
             ? normalizeStitchesChest(value)
-            : field === 'stitchesBelly'
-              ? normalizeStitchesBelly(value)
-              : normalizeStitchesHem(value)
+            : field === 'stitchesChestLower'
+              ? normalizeStitchesChestLower(value)
+              : field === 'stitchesBelly'
+                ? normalizeStitchesBelly(value)
+                : normalizeStitchesHem(value)
     persist((prev) =>
       prev.map((sweater) => (sweater.id === sweaterId ? touch({ ...sweater, [field]: next }) : sweater)),
     )
@@ -1117,7 +1122,13 @@ function placementLabel(placement: SweaterPlacement): string {
   return placement.charAt(0).toUpperCase() + placement.slice(1)
 }
 
-type StitchField = 'stitchesChest' | 'stitchesBelly' | 'stitchesHem' | 'stitchesSleeve' | 'stitchesCollar'
+type StitchField =
+  | 'stitchesChest'
+  | 'stitchesChestLower'
+  | 'stitchesBelly'
+  | 'stitchesHem'
+  | 'stitchesSleeve'
+  | 'stitchesCollar'
 
 function placementStitch(
   placement: SweaterPlacement,
@@ -1132,13 +1143,24 @@ function placementStitch(
       value: normalizeStitchesCollar(sweater.stitchesCollar),
     }
   }
-  if (placement === 'rinta') {
+  if (placement === 'rinta ylä') {
     return {
       field: 'stitchesChest',
-      label: 'Ruutujen määrä rinnassa',
+      label: 'Ruutujen määrä rinnassa ylhäällä',
       min: MIN_PLACEMENT_STITCHES,
       max: MAX_PLACEMENT_STITCHES,
       value: normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround),
+    }
+  }
+  if (placement === 'rinta ala') {
+    return {
+      field: 'stitchesChestLower',
+      label: 'Ruutujen määrä rinnassa alhaalla',
+      min: MIN_PLACEMENT_STITCHES,
+      max: MAX_PLACEMENT_STITCHES,
+      value: normalizeStitchesChestLower(
+        sweater.stitchesChestLower ?? sweater.stitchesChest ?? sweater.stitchesAround,
+      ),
     }
   }
   if (placement === 'maha') {
