@@ -36,6 +36,9 @@ export function normalizeSweater(sweater: Sweater): Sweater {
     placements: normalizePlacements(sweater.placements),
     placementGrids: normalizePlacementGrids(sweater.placementGrids, grids, sweater.placements),
     stitchesChest: normalizeStitchesChest(sweater.stitchesChest ?? sweater.stitchesAround),
+    stitchesChestLower: normalizeStitchesChestLower(
+      sweater.stitchesChestLower ?? sweater.stitchesChest ?? sweater.stitchesAround,
+    ),
     stitchesBelly: normalizeStitchesBelly(sweater.stitchesBelly ?? sweater.stitchesAround),
     stitchesHem: normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround),
     stitchesSleeve: normalizeStitchesSleeve(sweater.stitchesSleeve),
@@ -123,6 +126,7 @@ export function normalizeMainColor(value: unknown): string | undefined {
 
 export const DEFAULT_STITCHES_AROUND = 240
 export const DEFAULT_STITCHES_CHEST = 240
+export const DEFAULT_STITCHES_CHEST_LOWER = 240
 export const DEFAULT_STITCHES_BELLY = 240
 export const DEFAULT_STITCHES_HEM = 240
 export const DEFAULT_STITCHES_SLEEVE = 48
@@ -130,14 +134,24 @@ export const DEFAULT_STITCHES_COLLAR = 96
 export const MIN_PLACEMENT_STITCHES = 20
 export const MAX_PLACEMENT_STITCHES = 300
 
+/** Older saves stored one chest band as `rinta`. Keep that motif on the upper chest. */
+const LEGACY_CHEST_PLACEMENT = 'rinta'
+
+function canonicalPlacement(value: unknown): SweaterPlacement | null {
+  if (typeof value !== 'string') return null
+  if (value === LEGACY_CHEST_PLACEMENT) return 'rinta ylä'
+  if (!PLACEMENT_SET.has(value)) return null
+  return value as SweaterPlacement
+}
+
 /** Keep known wrap locations. Older saves without the field start with the yoke. */
 export function normalizePlacements(value: unknown): SweaterPlacement[] {
   if (!Array.isArray(value)) return ['kaulus']
   const next: SweaterPlacement[] = []
   for (const item of value) {
-    if (typeof item !== 'string' || !PLACEMENT_SET.has(item)) continue
-    const placement = item as SweaterPlacement
-    if (!next.includes(placement)) next.push(placement)
+    const placement = canonicalPlacement(item)
+    if (!placement || next.includes(placement)) continue
+    next.push(placement)
   }
   return next
 }
@@ -153,9 +167,14 @@ export function normalizeStitchesAround(value: unknown): number {
   return normalizeStitchCount(value, DEFAULT_STITCHES_AROUND, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
-/** Chest (rinta) circumference. Invalid or missing values use 240. */
+/** Upper chest (rinta ylä) circumference. Invalid or missing values use 240. */
 export function normalizeStitchesChest(value: unknown): number {
   return normalizeStitchCount(value, DEFAULT_STITCHES_CHEST, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
+}
+
+/** Lower chest (rinta ala) circumference. Invalid or missing values use 240. */
+export function normalizeStitchesChestLower(value: unknown): number {
+  return normalizeStitchCount(value, DEFAULT_STITCHES_CHEST_LOWER, MIN_PLACEMENT_STITCHES, MAX_PLACEMENT_STITCHES)
 }
 
 /** Belly (maha) circumference. Invalid or missing values use 240. */
@@ -190,9 +209,14 @@ export function normalizePlacementGrids(
   const ids = new Set(grids.map((grid) => grid.id))
   const next: Partial<Record<SweaterPlacement, string>> = {}
   if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const raw = value as Record<string, unknown>
     for (const placement of SWEATER_PLACEMENTS) {
-      const gridId = (value as Record<string, unknown>)[placement]
+      const gridId = raw[placement]
       if (typeof gridId === 'string' && ids.has(gridId)) next[placement] = gridId
+    }
+    const legacyChest = raw[LEGACY_CHEST_PLACEMENT]
+    if (!next['rinta ylä'] && typeof legacyChest === 'string' && ids.has(legacyChest)) {
+      next['rinta ylä'] = legacyChest
     }
     return next
   }

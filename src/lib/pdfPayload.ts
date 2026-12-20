@@ -33,6 +33,7 @@ export function encodeSweaterPayload(sweater: Sweater): string {
       placementGrids: sweater.placementGrids,
       mainColor: sweater.mainColor,
       stitchesChest: sweater.stitchesChest,
+      stitchesChestLower: sweater.stitchesChestLower,
       stitchesBelly: sweater.stitchesBelly,
       stitchesHem: sweater.stitchesHem,
       stitchesSleeve: sweater.stitchesSleeve,
