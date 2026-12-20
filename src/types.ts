@@ -20,7 +20,7 @@ export type Grid = {
 }
 
 /** Where a chart motif may wrap on the sweater preview. */
-export const SWEATER_PLACEMENTS = ['kaulus', 'rinta ylä', 'rinta ala', 'maha', 'helma', 'hihan suu'] as const
+export const SWEATER_PLACEMENTS = ['pohja', 'kaulus', 'rinta ylä', 'rinta ala', 'maha', 'helma', 'hihan suu'] as const
 
 export type SweaterPlacement = (typeof SWEATER_PLACEMENTS)[number]
 
@@ -50,6 +50,8 @@ export type Sweater = {
   stitchesSleeve?: number
   /** Stitch count around the collar / yoke. Default 96 when omitted. Valid range 20–300. */
   stitchesCollar?: number
+  /** Stitch count for the Pohja fill. Default 240 when omitted. Valid range 20–300. Missing Pohja chart uses the base color. */
+  stitchesPohja?: number
   /** Extra palette colors added by the user before they are painted into a grid. */
   extraColors?: string[]
   /** When true, the Paidan kuva section is collapsed: placements and preview hidden. */

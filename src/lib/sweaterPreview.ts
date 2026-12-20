@@ -8,6 +8,7 @@ import {
   normalizeStitchesChestLower,
   normalizeStitchesCollar,
   normalizeStitchesHem,
+  normalizeStitchesPohja,
   normalizeStitchesSleeve,
 } from './storage'
 import type { Grid, Sweater, SweaterPlacement } from '../types'
@@ -180,6 +181,33 @@ function drawTiledBand(ctx: CanvasRenderingContext2D, motif: Motif, box: BandBox
   ctx.restore()
 }
 
+/** Tile a motif across a box in both directions so it can fill the garment. */
+function drawTiledFill(ctx: CanvasRenderingContext2D, motif: Motif, box: BandBox, cell: number) {
+  const rowCount = motif.rows.length
+  const colCount = Math.max(1, ...motif.rows.map((row) => row.length))
+  const tileW = colCount * cell
+  const tileH = rowCount * cell
+  const startX = box.x - ((tileW - (box.w % tileW || tileW)) / 2)
+  const startY = box.y - ((tileH - (box.h % tileH || tileH)) / 2)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(box.x, box.y, box.w, box.h)
+  ctx.clip()
+  ctx.imageSmoothingEnabled = false
+  for (let y = startY; y < box.y + box.h; y += tileH) {
+    for (let x = startX; x < box.x + box.w; x += tileW) {
+      for (let r = 0; r < rowCount; r++) {
+        const row = motif.rows[r]
+        for (let c = 0; c < row.length; c++) {
+          ctx.fillStyle = row[c] ?? motif.yarn
+          ctx.fillRect(x + c * cell, y + r * cell, cell + 0.35, cell + 0.35)
+        }
+      }
+    }
+  }
+  ctx.restore()
+}
+
 function clipGarment(ctx: CanvasRenderingContext2D) {
   const left = new Path2D()
   LEFT_SLEEVE.forEach((p, i) => (i === 0 ? left.moveTo(p.x, p.y) : left.lineTo(p.x, p.y)))
@@ -212,6 +240,8 @@ const BAND_GAP = 10
 function placementCell(placement: SweaterPlacement, stitches: number, bodyWidth: number, cuffWidth: number): number {
   return stitchSize(stitches, placement === 'hihan suu' ? cuffWidth : bodyWidth)
 }
+
+const BAND_PLACEMENTS: SweaterPlacement[] = ['kaulus', 'rinta ylä', 'rinta ala', 'maha', 'helma', 'hihan suu']
 
 function placementMotif(
   sweater: Sweater,
@@ -268,6 +298,7 @@ function outlineGarment(ctx: CanvasRenderingContext2D, ink: string) {
 }
 
 const PLACEMENT_LABEL: Record<SweaterPlacement, string> = {
+  pohja: 'Pohja',
   kaulus: 'Kaulus',
   'rinta ylä': 'Rinta ylä',
   'rinta ala': 'Rinta ala',
@@ -296,6 +327,7 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const stitchesHem = normalizeStitchesHem(sweater.stitchesHem ?? sweater.stitchesAround)
   const stitchesSleeve = normalizeStitchesSleeve(sweater.stitchesSleeve)
   const stitchesCollar = normalizeStitchesCollar(sweater.stitchesCollar)
+  const stitchesPohja = normalizeStitchesPohja(sweater.stitchesPohja ?? sweater.stitchesAround)
   const body = bodyBand(0, 1)
   const cuffWidth = cuffBoxes(1)[0]?.w ?? 86
   const chestUpperCell = placementCell('rinta ylä', stitchesChest, body.w, cuffWidth)
@@ -304,11 +336,13 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   const hemCell = placementCell('helma', stitchesHem, body.w, cuffWidth)
   const collarCell = placementCell('kaulus', stitchesCollar, body.w, cuffWidth)
   const sleeveCell = placementCell('hihan suu', stitchesSleeve, body.w, cuffWidth)
+  const pohjaCell = placementCell('pohja', stitchesPohja, body.w, cuffWidth)
   const collarMotif = placementMotif(sweater, placementGrids, 'kaulus', yarn)
   const chestUpperMotif = placementMotif(sweater, placementGrids, 'rinta ylä', yarn)
   const chestLowerMotif = placementMotif(sweater, placementGrids, 'rinta ala', yarn)
   const bellyMotif = placementMotif(sweater, placementGrids, 'maha', yarn)
   const hemMotif = placementMotif(sweater, placementGrids, 'helma', yarn)
+  const pohjaMotif = placementMotif(sweater, placementGrids, 'pohja', yarn)
   const collarHeight = collarMotif ? bandHeightFor(collarMotif, collarCell) : 0
   const chestUpperHeight = chestUpperMotif ? bandHeightFor(chestUpperMotif, chestUpperCell) : 0
   const chestLowerHeight = chestLowerMotif ? bandHeightFor(chestLowerMotif, chestLowerCell) : 0
@@ -333,7 +367,11 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
 
   ctx.save()
   clipGarment(ctx)
+  if (pohjaMotif) {
+    drawTiledFill(ctx, pohjaMotif, { x: 0, y: 0, w: PREVIEW_WIDTH, h: PREVIEW_HEIGHT }, pohjaCell)
+  }
   for (const placement of placements) {
+    if (!BAND_PLACEMENTS.includes(placement)) continue
     const grid = sweater.grids.find((item) => item.id === placementGrids[placement])
     if (!grid) continue
     const cell =
@@ -387,7 +425,7 @@ export function drawSweaterPreview(canvas: HTMLCanvasElement, sweater: Sweater):
   ctx.fillText(placeText, PREVIEW_WIDTH / 2, 70)
   ctx.font = '600 12px "Nunito Sans", sans-serif'
   ctx.fillText(
-    `Rinta ylä ${stitchesChest} · Rinta ala ${stitchesChestLower} · Maha ${stitchesBelly} · Helma ${stitchesHem} · Kaulus ${stitchesCollar} · Hihan suu ${stitchesSleeve}`,
+    `Pohja ${stitchesPohja} · Rinta ylä ${stitchesChest} · Rinta ala ${stitchesChestLower} · Maha ${stitchesBelly} · Helma ${stitchesHem} · Kaulus ${stitchesCollar} · Hihan suu ${stitchesSleeve}`,
     PREVIEW_WIDTH / 2,
     90,
   )

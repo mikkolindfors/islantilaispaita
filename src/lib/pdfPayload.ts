@@ -38,6 +38,7 @@ export function encodeSweaterPayload(sweater: Sweater): string {
       stitchesHem: sweater.stitchesHem,
       stitchesSleeve: sweater.stitchesSleeve,
       stitchesCollar: sweater.stitchesCollar,
+      stitchesPohja: sweater.stitchesPohja,
       extraColors: sweater.extraColors,
       previewCollapsed: sweater.previewCollapsed,
     },
