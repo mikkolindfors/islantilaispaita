@@ -47,14 +47,14 @@ npm run preview
 
 ## GitHub Pages
 
-Sivusto julkaistaan osoitteeseen https://mikkolindfors.github.io/islantilaispaita/
+Sivusto julkaistaan osoitteeseen https://mikkolindfors.github.io/norjalaispaita/
 
 Build on staattinen. Oletus-`base` on `./`, joten sivusto toimii myös alihakemistossa.
 
 GitHub Actions -julkaisu (`main`) rakentaa sovelluksen Pages-polulla:
 
 ```bash
-VITE_BASE=/islantilaispaita/ npm run build
+VITE_BASE=/norjalaispaita/ npm run build
 ```
 
 Julkaise `dist`-kansio. Reititys käyttää hash-osoitteita (`#/paita/...`), joten palvelimen uudelleenohjausta ei tarvita.

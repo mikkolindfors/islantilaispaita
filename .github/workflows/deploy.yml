@@ -29,7 +29,7 @@ jobs:
         run: npm ci
       - name: Build
         env:
-          VITE_BASE: /islantilaispaita/
+          VITE_BASE: /norjalaispaita/
         run: npm run build
       - name: Setup Pages
         uses: actions/configure-pages@v6
