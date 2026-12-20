@@ -228,7 +228,7 @@ function buildPdf(pages: PageImage[], payloadBase64: string): Uint8Array {
   push(`<< /EmbeddedFiles << /Names [(islantilaispaita.json) ${filespecId} 0 R] >> >>\nendobj\n`)
   startObj(filespecId)
   push(
-    `<< /Type /Filespec /F (islantilaispaita.json) /UF (islantilaispaita.json) /EF << /F ${embeddedId} 0 R >> /Desc (Islantilaispaita sweater data) >>\nendobj\n`,
+    `<< /Type /Filespec /F (islantilaispaita.json) /UF (islantilaispaita.json) /EF << /F ${embeddedId} 0 R >> /Desc (Norjalaispaita sweater data) >>\nendobj\n`,
   )
   startObj(embeddedId)
   push(
@@ -237,7 +237,7 @@ function buildPdf(pages: PageImage[], payloadBase64: string): Uint8Array {
   push(embedded)
   push('\nendstream\nendobj\n')
   startObj(infoId)
-  push('<< /Producer (Islantilaispaita) /Creator (Islantilaispaita) /Title (Islantilaispaita kaaviot) >>\nendobj\n')
+  push('<< /Producer (Norjalaispaita) /Creator (Norjalaispaita) /Title (Norjalaispaita kaaviot) >>\nendobj\n')
 
   const xrefAt = size
   const objCount = infoId
