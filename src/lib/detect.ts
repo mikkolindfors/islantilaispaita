@@ -843,7 +843,8 @@ function dropNumberGutters(
       (hits >= Math.max(3, Math.ceil(height * 0.45)) && paperish >= Math.ceil(height * 0.5)) ||
       (digitish >= Math.max(3, Math.ceil(height * 0.4)) && light >= Math.ceil(height * 0.6)) ||
       (!atStart &&
-        digitReads >= Math.max(3, Math.ceil(height * 0.42)) &&
+        digitReads >= Math.max(3, Math.ceil(height * 0.4)) &&
+        digitish >= Math.max(3, Math.ceil(height * 0.25)) &&
         lowChromaCount(cells, width, height, width - 1, 'col') >= Math.ceil(height * 0.7) &&
         darkCount(cells, width, height, width - 1) <= Math.ceil(height * 0.25))
     if (!numberStrip) {
@@ -1400,6 +1401,7 @@ function annotateGrid(
   restoreBelowStitches(empty, outside, sidesAt, cols, rows)
   restoreFullRowEdges(empty, outside, sidesAt, cols, rows)
   restoreColumnStitches(empty, outside, hor, ver, imgW, box, vx, hy, cols, rows)
+  restoreShadowedStitches(empty, outside, samples, sidesAt, paperLum, cols, rows)
   fillEnclosedHoles(empty, outside, cols, rows)
 
   for (let r = 0; r < rows; r++) {
@@ -1614,7 +1616,7 @@ function scanMarkCrop(
   for (let i = 0; i < lums.length; i++) {
     if (lums[i] < mid - cut && lums[i] < hi - 16) bits[i] = 1
   }
-  const cleaned = stripGridRemnants(bits, w, h)
+  const cleaned = dropMarkSpecks(stripGridRemnants(bits, w, h))
   const formed = rowsFormVee(cleaned.bits, cleaned.w, cleaned.h)
   const bounds = inkBounds(cleaned.bits, cleaned.w, cleaned.h)
   const shaped = Boolean(bounds && looksLikeVee(cleaned.bits, cleaned.w, cleaned.h, bounds))
@@ -1717,7 +1719,7 @@ function matchMarkCrop(
   for (let i = 0; i < lums.length; i++) {
     if (lums[i] < mid - cut && lums[i] < hi - 16) bits[i] = 1
   }
-  const cleaned = stripGridRemnants(bits, w, h)
+  const cleaned = dropMarkSpecks(stripGridRemnants(bits, w, h))
   const frac = cleaned.ink / Math.max(1, cleaned.w * cleaned.h)
   const bounds = inkBounds(cleaned.bits, cleaned.w, cleaned.h)
   const crop = bounds ? cropBits(cleaned.bits, cleaned.w, bounds) : null
@@ -1774,6 +1776,61 @@ function looksLikeVee(
   if (botC < 0.28 || botC < topC + 0.12) return false
   if (botC + 0.04 < Math.min(botL, botR)) return false
   return true
+}
+
+/** A phone-sized cell can keep a grid-line fragment beside the V. The fragment is much smaller than the mark, and it pulls the crop off the V. */
+function dropMarkSpecks(cleaned: {
+  bits: Uint8Array
+  w: number
+  h: number
+  ink: number
+}): { bits: Uint8Array; w: number; h: number; ink: number } {
+  const { w, h, bits } = cleaned
+  if (cleaned.ink < 12) return cleaned
+  const seen = new Uint8Array(bits.length)
+  const comps: number[][] = []
+  const stack: number[] = []
+  for (let i = 0; i < bits.length; i++) {
+    if (!bits[i] || seen[i]) continue
+    const comp: number[] = []
+    stack.push(i)
+    seen[i] = 1
+    while (stack.length) {
+      const p = stack.pop()
+      if (p === undefined) break
+      comp.push(p)
+      const x = p % w
+      const y = (p / w) | 0
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue
+          const nx = x + dx
+          const ny = y + dy
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+          const q = ny * w + nx
+          if (!bits[q] || seen[q]) continue
+          seen[q] = 1
+          stack.push(q)
+        }
+      }
+    }
+    comps.push(comp)
+  }
+  let largest = 0
+  for (const comp of comps) if (comp.length > largest) largest = comp.length
+  if (largest < 12 || largest === cleaned.ink) return cleaned
+  const keepMin = Math.max(10, Math.round(largest * 0.34))
+  const out = new Uint8Array(bits.length)
+  let ink = 0
+  for (const comp of comps) {
+    if (comp.length < keepMin) continue
+    for (const p of comp) {
+      out[p] = 1
+      ink++
+    }
+  }
+  if (ink === cleaned.ink || ink < 12) return cleaned
+  return { bits: out, w, h, ink }
 }
 
 function stripGridRemnants(bits: Uint8Array, w: number, h: number): { bits: Uint8Array; w: number; h: number; ink: number } {
@@ -2118,6 +2175,39 @@ function markGapColumns(
       if (sides.left < 0.45 || sides.right < 0.45) continue
       empty[i] = true
       outside[i] = true
+    }
+  }
+}
+
+/** A shadowed cream stitch can keep both vertical lines and lose both horizontal lines. A pale gap stays closer to the paper, keeps little yarn color, or stays lighter than the stitches beside it. */
+function restoreShadowedStitches(
+  empty: boolean[],
+  outside: boolean[],
+  samples: Rgb[],
+  sidesAt: { left: number; right: number; top: number; bottom: number }[],
+  paperLum: number,
+  cols: number,
+  rows: number,
+) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      if (!empty[i] && !outside[i]) continue
+      const sides = sidesAt[i]
+      const sample = samples[i]
+      if (!sides || !sample) continue
+      if (sides.left < 0.45 || sides.right < 0.45) continue
+      const lum = luminance(sample)
+      if (lum > paperLum - 12 || lum < 105) continue
+      // Shadowed white gaps can sit as far below the paper as a cream stitch. The cream stitch keeps its yarn color.
+      if (chromaOf(sample) < 22) continue
+      const left = c > 0 ? samples[i - 1] : null
+      const right = c + 1 < cols ? samples[i + 1] : null
+      const leftLum = left ? luminance(left) : lum
+      const rightLum = right ? luminance(right) : lum
+      if (left && right && lum > leftLum + 18 && lum > rightLum + 18) continue
+      empty[i] = false
+      outside[i] = false
     }
   }
 }
